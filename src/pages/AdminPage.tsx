@@ -1214,7 +1214,9 @@ function saveLocalAdminLevels(levelsList: any[]) {
       return
     }
 
+    const newId = 'lvl_' + generateId()
     const payload: any = {
+      id: newId,
       name: newLevelName.trim() || `${code} - Nova Turma`,
       code: code,
       min_xp: minXp,
@@ -1249,9 +1251,10 @@ function saveLocalAdminLevels(levelsList: any[]) {
       createdItem = retry.data?.[0]
     }
 
-    // 4. Fallback estrito: colunas essenciais originais
+    // 4. Fallback estrito: colunas essenciais originais (sempre enviando id)
     if (error) {
       const basicPayload = {
+        id: newId,
         name: newLevelName.trim() || `${code} - Nova Turma`,
         min_xp: minXp,
         color: color,
@@ -1263,7 +1266,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
 
     if (error) {
       console.error('Erro ao criar turma:', error)
-      show('Erro ao criar turma.', 'error')
+      show(`Erro ao criar turma: ${error.message || 'verifique o console'}`, 'error')
     } else {
       if (createdItem?.id) {
         saveTurmaLocalMeta(createdItem.id, {
