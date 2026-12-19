@@ -14,6 +14,7 @@ import { StorePage } from './pages/StorePage'
 import { AuthPage } from './pages/AuthPage'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { FirstLoginModal } from './components/auth/FirstLoginModal'
+import { ReleaseAnnouncementModal } from './components/common/ReleaseAnnouncementModal'
 import { MobileBottomNav } from './components/layout/MobileBottomNav'
 import { ScrollToTop } from './components/common/ScrollToTop'
 
@@ -22,6 +23,7 @@ function AppRoutes() {
     <div className="relative min-h-[100dvh] flex flex-col bg-aura-bg text-aura-text-primary font-sans antialiased pb-16 md:pb-0">
       <Navbar />
       <FirstLoginModal />
+      <ReleaseAnnouncementModal />
       <main className="flex-1 flex flex-col">
         <Routes>
           {/* Rota pública de login */}
