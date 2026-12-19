@@ -993,18 +993,18 @@ function saveLocalAdminLevels(levelsList: any[]) {
     [levels, transferTargetTurmaId]
   )
 
-  function openTransferStudentsModal(turma: any, mode: 'auto' | 'as_destination' = 'auto') {
-    const studentsInClicked = allStudents.filter(
-      s => s.level_id === turma.id || s.level?.id === turma.id
-    )
-    if (mode === 'as_destination' || studentsInClicked.length === 0) {
-      setTransferTargetTurmaId(turma.id)
-      setTransferSourceFilter('all')
+  function openTransferStudentsModal(acadLevelLabel?: string) {
+    // Se clicado a partir de um nível específico que já possui uma turma com alunos, pré-filtra a origem para facilitar
+    if (acadLevelLabel) {
+      const levelTurmas = levels.filter(l => getAcademicLevel(l) === acadLevelLabel)
+      const firstWithStudents = levelTurmas.find(t =>
+        allStudents.some(s => s.level_id === t.id || s.level?.id === t.id)
+      )
+      setTransferSourceFilter(firstWithStudents ? firstWithStudents.id : 'all')
     } else {
-      // Turma clicada já possui alunos -> abre como Origem e deixa o admin escolher o Destino
-      setTransferSourceFilter(turma.id)
-      setTransferTargetTurmaId('')
+      setTransferSourceFilter('all')
     }
+    setTransferTargetTurmaId('')
     setTransferSearchQuery('')
     setTransferSelectedIds([])
     setActiveModal('transferStudents')
@@ -2820,14 +2820,25 @@ function saveLocalAdminLevels(levelsList: any[]) {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation()
+                            openTransferStudentsModal(group.label)
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-heading font-bold bg-[#E7F2FF] dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/70 text-[#1769D5] dark:text-blue-300 border border-[#55A8FF]/40 dark:border-blue-700/70 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                          title={`Transferir alunos entre turmas (${group.label})`}
+                        >
+                          <ArrowRightLeft size={13} /> Transferir Alunos
+                        </button>
                         <button
                           type="button"
                           onClick={e => {
                             e.stopPropagation()
                             openCreateTurmaForLevel(group.label)
                           }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-heading font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-heading font-bold bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-[#1769D5] dark:hover:text-blue-400 border border-slate-200/80 dark:border-slate-700 transition-all active:scale-95 cursor-pointer shadow-2xs"
                           title={`Criar nova turma no nível ${group.label}`}
                         >
                           <Plus size={13} /> Nova Turma
@@ -2964,26 +2975,16 @@ function saveLocalAdminLevels(levelsList: any[]) {
                                       </span>
                                     </div>
 
-                                    <div className="flex items-center gap-2.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => openTransferStudentsModal(lvl)}
-                                        className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                                        title="Transferir alunos existentes para esta turma"
-                                      >
-                                        <ArrowRightLeft size={12} /> Transferir
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedLevelFilter(lvl.id)
-                                          setActiveModal('viewLeagueUsers')
-                                        }}
-                                        className="text-xs font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                      >
-                                        Ver alunos →
-                                      </button>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedLevelFilter(lvl.id)
+                                        setActiveModal('viewLeagueUsers')
+                                      }}
+                                      className="text-xs font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                    >
+                                      Ver alunos →
+                                    </button>
                                   </div>
                                 </div>
                               )
@@ -5102,7 +5103,8 @@ function saveLocalAdminLevels(levelsList: any[]) {
       <Modal 
         open={activeModal === 'addLevel' || activeModal === 'editLevel'} 
         onClose={() => setActiveModal(null)} 
-        title={editingLevel ? "📝 Editar Turma/Nível" : "🚀 Nova Turma/Nível"}
+        title={editingLevel ? "📝 Editar Turma" : "🚀 Nova Turma"}
+        maxWidth="580px"
         footer={
           <div className="w-full flex items-center justify-between gap-2">
             {editingLevel ? (
@@ -5117,89 +5119,107 @@ function saveLocalAdminLevels(levelsList: any[]) {
           </div>
         }
       >
-        <div className="space-y-3.5 py-1">
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
-              Nível Pedagógico
-            </label>
-            <select
-              value={newLevelAcademicLevel}
-              onChange={e => handleAcademicLevelChange(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all shadow-2xs cursor-pointer"
-            >
-              {availableAcademicLevels.map(lvlLabel => (
-                <option key={lvlLabel} value={lvlLabel}>{lvlLabel}</option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              Alunos desta turma competirão no ranking com todos os alunos do nível <strong>{newLevelAcademicLevel}</strong>.
-            </p>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
-              Código da Turma
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={newLevelCode}
-                readOnly
-                disabled
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 cursor-not-allowed select-none shadow-2xs"
-              />
-              <span 
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full"
-                style={{ backgroundColor: newLevelColor }}
-                title="Cor oficial da turma"
-              />
+        <div className="space-y-4 py-1">
+          {/* Bloco 1: Identificação da Turma (Padrão AuraUP design.md) */}
+          <div className="p-4 rounded-2xl border border-[#55A8FF]/30 dark:border-slate-700 bg-gradient-to-br from-white to-[#F2F8FF] dark:from-slate-800/90 dark:to-slate-900 shadow-[0_4px_0_rgba(16,59,143,0.06)] space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-heading font-extrabold uppercase tracking-wider text-[#1769D5] dark:text-[#55A8FF] flex items-center gap-1.5">
+                <GraduationCap size={14} /> Identificação da Turma
+              </span>
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-heading font-black tracking-wide shadow-2xs"
+                style={{
+                  backgroundColor: `${newLevelColor}18`,
+                  color: newLevelColor,
+                  border: `1.5px solid ${newLevelColor}45`,
+                }}
+                title="Código gerado automaticamente com base no nível pedagógico"
+              >
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: newLevelColor }} />
+                {newLevelCode}
+              </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">
-              Código gerado automaticamente com base no nível pedagógico.
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200 mb-1.5 block">
+                  Nível Pedagógico
+                </label>
+                <select
+                  value={newLevelAcademicLevel}
+                  onChange={e => handleAcademicLevelChange(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-[#15345B] dark:text-white outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 transition-all shadow-2xs cursor-pointer"
+                >
+                  {availableAcademicLevels.map(lvlLabel => (
+                    <option key={lvlLabel} value={lvlLabel}>{lvlLabel}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200 mb-1.5 block">
+                  Nome da Turma
+                </label>
+                <input
+                  type="text"
+                  value={newLevelName}
+                  onChange={e => setNewLevelName(e.target.value)}
+                  placeholder="Ex: Sábado Manhã, VIP Noturno..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-[#15345B] dark:text-white placeholder:text-[#8AA0B8] outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 transition-all shadow-2xs"
+                />
+              </div>
+            </div>
+
+            <p className="text-[11px] text-[#55708F] dark:text-slate-400">
+              Alunos desta turma competirão no ranking com todos os alunos do nível <strong className="text-[#15345B] dark:text-slate-200">{newLevelAcademicLevel}</strong>.
             </p>
           </div>
 
-          <AdminField 
-            label="Nome da Turma" 
-            value={newLevelName} 
-            onChange={setNewLevelName} 
-            placeholder="Ex: Sábado Manhã, Turma 01, VIP Noturno..." 
-          />
+          {/* Bloco 2: Professor Responsável e XP Mínimo */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2 p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900/70 shadow-[0_3px_0_rgba(16,59,143,0.05)]">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200 flex items-center gap-1.5">
+                  <GraduationCap size={13} className="text-[#1769D5]" />
+                  Professor Responsável
+                </label>
+                {!newLevelTeacherName && (
+                  <span className="text-[10px] text-amber-800 dark:text-amber-300 font-heading font-bold bg-[#FFD447]/30 dark:bg-amber-950/60 px-2 py-0.5 rounded-lg border border-[#FF9800]/40 flex items-center gap-1">
+                    <AlertTriangle size={10} className="text-[#FF9800]" /> Definir
+                  </span>
+                )}
+              </div>
+              <select
+                value={newLevelTeacherName}
+                onChange={e => setNewLevelTeacherName(e.target.value)}
+                className={`w-full px-3 py-2.5 rounded-xl border ${!newLevelTeacherName ? 'border-[#FF9800]/60 bg-amber-50/40 dark:bg-amber-950/20' : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800'} text-xs sm:text-sm font-semibold text-[#15345B] dark:text-white outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 transition-all cursor-pointer`}
+              >
+                <option value="">-- Selecione o Professor --</option>
+                {adminTeachers.map(t => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <GraduationCap size={13} className="text-blue-500" />
-                Professor Responsável
+            <div className="p-3.5 rounded-2xl border border-[#FF9800]/30 dark:border-amber-800/60 bg-gradient-to-br from-amber-50/60 to-white dark:from-amber-950/20 dark:to-slate-900 shadow-[0_3px_0_rgba(255,152,0,0.08)]">
+              <label className="text-xs font-heading font-bold text-amber-900 dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
+                <Sparkles size={13} className="text-[#FF9800]" />
+                XP Mínimo
               </label>
-              {!newLevelTeacherName && (
-                <span className="text-[10px] text-amber-700 dark:text-amber-300 font-bold bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-700 flex items-center gap-1 shadow-2xs">
-                  <AlertTriangle size={10} /> Definir professor
-                </span>
-              )}
+              <input
+                type="number"
+                value={newLevelXP}
+                onChange={e => setNewLevelXP(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-[#FF9800]/30 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-xs sm:text-sm font-heading font-extrabold text-[#15345B] dark:text-white outline-none focus:border-[#FF9800] focus:ring-2 focus:ring-[#FFB52E]/30 transition-all"
+              />
             </div>
-            <select
-              value={newLevelTeacherName}
-              onChange={e => setNewLevelTeacherName(e.target.value)}
-              className={`w-full px-3.5 py-2.5 rounded-xl border ${!newLevelTeacherName ? 'border-amber-400 dark:border-amber-600 bg-amber-50/40 dark:bg-amber-950/20' : 'border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80'} text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all shadow-2xs cursor-pointer`}
-            >
-              <option value="">-- Selecione o Professor Responsável --</option>
-              {adminTeachers.map(t => (
-                <option key={t} value={t}>{t}</option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              {editingLevel 
-                ? 'Ao definir ou alterar o professor, todos os alunos que fazem parte desta turma ficarão atrelados a ele.' 
-                : 'Os alunos adicionados a esta turma ficarão vinculados a este professor.'}
-            </p>
           </div>
 
-          {/* Dias da Semana e Horário da Turma */}
-          <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+          {/* Bloco 3: Dias da Semana e Horário (Botões 3D pressionáveis) */}
+          <div className="p-4 rounded-2xl border border-[#55A8FF]/30 dark:border-slate-700 bg-[#E7F2FF]/45 dark:bg-slate-800/60 shadow-[0_4px_0_rgba(16,59,143,0.06)] space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-                <Calendar size={13} className="text-indigo-500" />
+              <label className="text-xs font-heading font-extrabold text-[#15345B] dark:text-slate-200 mb-2 flex items-center gap-1.5">
+                <Calendar size={14} className="text-[#1769D5] dark:text-[#55A8FF]" />
                 Dias da Semana
               </label>
               <div className="grid grid-cols-7 gap-1.5">
@@ -5216,10 +5236,11 @@ function saveLocalAdminLevels(levelsList: any[]) {
                             : [...prev, day.key]
                         )
                       }
-                      className={`py-2 rounded-lg text-xs font-heading font-bold border transition-all cursor-pointer ${
+                      style={selected ? { background: 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)' } : undefined}
+                      className={`py-2.5 rounded-xl text-xs font-heading font-extrabold border transition-all cursor-pointer active:translate-y-0.5 ${
                         selected
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                          ? 'text-white border-[#103B8F] shadow-[0_3px_0_#103B8F]'
+                          : 'bg-white dark:bg-slate-900 text-[#55708F] dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#55A8FF] shadow-[0_2px_0_rgba(16,59,143,0.08)]'
                       }`}
                       title={day.full}
                     >
@@ -5230,50 +5251,51 @@ function saveLocalAdminLevels(levelsList: any[]) {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-                  <Clock size={12} className="text-indigo-500" />
+                <label className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200 mb-1 flex items-center gap-1.5">
+                  <Clock size={12} className="text-[#1769D5] dark:text-[#55A8FF]" />
                   Horário de Início
                 </label>
                 <input
                   type="time"
                   value={newLevelStartTime}
                   onChange={e => setNewLevelStartTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-heading font-bold text-[#15345B] dark:text-white outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 transition-all shadow-2xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-                  <Clock size={12} className="text-indigo-500" />
+                <label className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200 mb-1 flex items-center gap-1.5">
+                  <Clock size={12} className="text-[#1769D5] dark:text-[#55A8FF]" />
                   Horário de Término
                 </label>
                 <input
                   type="time"
                   value={newLevelEndTime}
                   onChange={e => setNewLevelEndTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-heading font-bold text-[#15345B] dark:text-white outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 transition-all shadow-2xs"
                 />
               </div>
             </div>
           </div>
 
-          <AdminField label="XP Mínimo para Ingresso" value={newLevelXP} onChange={setNewLevelXP} type="number" />
-          
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Cor de Identificação da Turma</label>
+          {/* Bloco 4: Cor de Identificação da Turma */}
+          <div className="p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200">
+              Cor de Identificação
+            </label>
             <div className="flex gap-2.5 flex-wrap">
               {PRESET_COLORS.map(c => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setNewLevelColor(c)}
-                  className="w-8 h-8 rounded-full cursor-pointer transition-all hover:scale-105"
+                  className="w-8 h-8 rounded-full cursor-pointer transition-all hover:scale-110 active:scale-95 shadow-[0_3px_0_rgba(0,0,0,0.16)]"
                   style={{
                     background: c,
-                    outline: newLevelColor === c ? '3px solid #2563eb' : 'none',
+                    outline: newLevelColor === c ? '3px solid #1769D5' : 'none',
                     outlineOffset: '2px',
-                    transform: newLevelColor === c ? 'scale(1.1)' : 'none'
+                    transform: newLevelColor === c ? 'scale(1.12)' : 'none'
                   }}
                 />
               ))}
@@ -5282,7 +5304,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
         </div>
       </Modal>
 
-      {/* Modal: Transferir Alunos Existentes entre Turmas (100% seguro) */}
+      {/* Modal: Transferir Alunos Existentes entre Turmas (Padrão AuraUP design.md) */}
       <Modal
         open={activeModal === 'transferStudents'}
         onClose={() => {
@@ -5292,11 +5314,13 @@ function saveLocalAdminLevels(levelsList: any[]) {
           setTransferSelectedIds([])
         }}
         title="🔄 Transferir Alunos entre Turmas"
+        maxWidth="620px"
         footer={
           <div className="w-full flex items-center justify-between gap-2">
-            <span className="text-xs font-heading font-semibold text-slate-600 dark:text-slate-300">
-              <strong className="text-blue-600 dark:text-blue-400">{transferSelectedIds.length}</strong>{' '}
-              {transferSelectedIds.length === 1 ? 'aluno selecionado' : 'alunos selecionados'}
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E7F2FF] dark:bg-blue-950/60 border border-[#55A8FF]/40 text-xs font-heading font-extrabold text-[#1769D5] dark:text-blue-300">
+              <Users size={13} />
+              <span>{transferSelectedIds.length}</span>{' '}
+              {transferSelectedIds.length === 1 ? 'selecionado' : 'selecionados'}
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -5324,167 +5348,182 @@ function saveLocalAdminLevels(levelsList: any[]) {
           </div>
         }
       >
-        <div className="space-y-3.5 py-1">
-          {/* Seleção clara: DE (Origem) -> PARA (Destino) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
-            <div>
-              <label className="text-[11px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 block">
-                De (Turma de Origem)
-              </label>
-              <select
-                value={transferSourceFilter}
-                onChange={e => setTransferSourceFilter(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600 cursor-pointer"
-              >
-                <option value="all">Todas as outras turmas</option>
-                {levels
-                  .filter(l => l.id !== transferTargetTurmaId)
-                  .map(l => (
+        <div className="space-y-4 py-1">
+          {/* Bloco 1: Origem -> Destino com visual 3D AuraUP */}
+          <div className="p-4 rounded-2xl border border-[#55A8FF]/35 dark:border-slate-700 bg-gradient-to-br from-white via-[#F2F8FF] to-[#E7F2FF]/70 dark:from-slate-800 dark:to-slate-900 shadow-[0_5px_0_rgba(16,59,143,0.08)] space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-end gap-2.5">
+              <div>
+                <label className="text-[11px] font-heading font-extrabold uppercase tracking-wider text-[#55708F] dark:text-slate-400 mb-1.5 block">
+                  De (Turma de Origem)
+                </label>
+                <select
+                  value={transferSourceFilter}
+                  onChange={e => setTransferSourceFilter(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl text-xs font-heading font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#15345B] dark:text-slate-100 outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 cursor-pointer shadow-2xs"
+                >
+                  <option value="all">Todas as outras turmas</option>
+                  {levels
+                    .filter(l => l.id !== transferTargetTurmaId)
+                    .map(l => (
+                      <option key={l.id} value={l.id}>
+                        {l.code ? `${l.code} · ${l.name}` : l.name} ({getAcademicLevel(l)})
+                      </option>
+                    ))}
+                  <option value="sem_turma">Alunos sem turma</option>
+                </select>
+              </div>
+
+              <div className="hidden sm:flex items-center justify-center pb-1">
+                <div
+                  className="w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-[0_3px_0_#103B8F]"
+                  style={{ background: 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)' }}
+                >
+                  <ArrowRight size={16} />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-heading font-extrabold uppercase tracking-wider text-[#1769D5] dark:text-[#55A8FF] mb-1.5 block">
+                  Para (Turma de Destino) *
+                </label>
+                <select
+                  value={transferTargetTurmaId}
+                  onChange={e => {
+                    const nextTargetId = e.target.value
+                    setTransferTargetTurmaId(nextTargetId)
+                    if (transferSourceFilter === nextTargetId) {
+                      setTransferSourceFilter('all')
+                    }
+                    setTransferSelectedIds(prev =>
+                      prev.filter(id => {
+                        const st = allStudents.find(u => u.id === id)
+                        return st && (st.level_id || st.level?.id) !== nextTargetId
+                      })
+                    )
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-heading font-bold border outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 cursor-pointer shadow-2xs ${
+                    !transferTargetTurmaId
+                      ? 'border-[#FF9800] bg-amber-50/70 dark:bg-amber-950/30 text-[#15345B] dark:text-white'
+                      : 'border-[#1769D5] bg-white dark:bg-slate-900 text-[#15345B] dark:text-white'
+                  }`}
+                >
+                  <option value="">-- Selecione a turma de destino --</option>
+                  {levels.map(l => (
                     <option key={l.id} value={l.id}>
                       {l.code ? `${l.code} · ${l.name}` : l.name} ({getAcademicLevel(l)})
                     </option>
                   ))}
-                <option value="sem_turma">Alunos sem turma</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[11px] uppercase font-bold tracking-wider text-blue-600 dark:text-blue-400 mb-1.5 block">
-                Para (Turma de Destino) *
-              </label>
-              <select
-                value={transferTargetTurmaId}
-                onChange={e => {
-                  const nextTargetId = e.target.value
-                  setTransferTargetTurmaId(nextTargetId)
-                  if (transferSourceFilter === nextTargetId) {
-                    setTransferSourceFilter('all')
-                  }
-                  setTransferSelectedIds(prev =>
-                    prev.filter(id => {
-                      const st = allStudents.find(u => u.id === id)
-                      return st && (st.level_id || st.level?.id) !== nextTargetId
-                    })
-                  )
-                }}
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border outline-none focus:border-blue-600 cursor-pointer ${
-                  !transferTargetTurmaId
-                    ? 'border-amber-400 dark:border-amber-600 bg-amber-50/50 dark:bg-amber-950/30 text-slate-800 dark:text-white'
-                    : 'border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
-                }`}
-              >
-                <option value="">-- Selecione a turma de destino --</option>
-                {levels.map(l => (
-                  <option key={l.id} value={l.id}>
-                    {l.code ? `${l.code} · ${l.name}` : l.name} ({getAcademicLevel(l)})
-                  </option>
-                ))}
-              </select>
+                </select>
+              </div>
             </div>
 
             {transferTargetTurma && (
-              <div className="sm:col-span-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 flex-wrap">
+              <div className="pt-2.5 border-t border-[#55A8FF]/20 dark:border-slate-700/70 flex items-center gap-2 text-xs text-[#55708F] dark:text-slate-300 flex-wrap">
                 <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: transferTargetTurma.color || '#2563EB' }}
+                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs"
+                  style={{ backgroundColor: transferTargetTurma.color || '#1769D5' }}
                 />
                 <span>
-                  Destino: <strong className="text-slate-900 dark:text-white">{transferTargetTurma.code ? `${transferTargetTurma.code} · ` : ''}{transferTargetTurma.name}</strong>
+                  Destino: <strong className="font-heading text-[#15345B] dark:text-white">{transferTargetTurma.code ? `${transferTargetTurma.code} · ` : ''}{transferTargetTurma.name}</strong>
                 </span>
-                <span className="text-slate-400">•</span>
-                <span>Nível: <strong>{getAcademicLevel(transferTargetTurma)}</strong></span>
+                <span className="text-slate-300 dark:text-slate-600">•</span>
+                <span>Nível: <strong className="text-[#15345B] dark:text-slate-200">{getAcademicLevel(transferTargetTurma)}</strong></span>
                 {transferTargetTurma.teacher_name && (
                   <>
-                    <span className="text-slate-400">•</span>
-                    <span>Prof. <strong>{transferTargetTurma.teacher_name}</strong></span>
+                    <span className="text-slate-300 dark:text-slate-600">•</span>
+                    <span>Prof. <strong className="text-[#1769D5] dark:text-[#55A8FF]">{transferTargetTurma.teacher_name}</strong></span>
                   </>
                 )}
               </div>
             )}
           </div>
 
-          {/* Garantia de Integridade dos Dados */}
-          <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex items-start gap-2.5">
-            <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <p className="text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed">
+          {/* Selo de Proteção de Dados */}
+          <div className="px-3.5 py-2.5 rounded-2xl bg-[#32C875]/10 dark:bg-emerald-950/30 border border-[#32C875]/35 dark:border-emerald-800/60 flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-xl bg-[#32C875] text-white flex items-center justify-center shrink-0 shadow-2xs">
+              <ShieldCheck size={15} />
+            </div>
+            <p className="text-[11px] text-emerald-950 dark:text-emerald-200 leading-snug">
               <strong>Transferência 100% segura:</strong> altera apenas a turma
-              {transferTargetTurma?.teacher_name ? ` (e o professor para ${transferTargetTurma.teacher_name})` : ''} do aluno.
-              Login, senha, baralhos pessoais, cards, XP, moedas e ofensiva permanecem <strong>intactos</strong>.
+              {transferTargetTurma?.teacher_name ? ` e o professor (${transferTargetTurma.teacher_name})` : ''}.
+              Login, senha, baralhos, XP, moedas e ofensiva ficam <strong>intactos</strong>.
             </p>
           </div>
 
-          {/* Busca por nome/e-mail */}
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={transferSearchQuery}
-              onChange={e => setTransferSearchQuery(e.target.value)}
-              placeholder="Buscar aluno por nome ou e-mail..."
-              className="w-full pl-8 pr-7 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:border-blue-600"
-            />
-            {transferSearchQuery && (
-              <button
-                type="button"
-                onClick={() => setTransferSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-
-          {/* Seleção rápida */}
-          <div className="flex items-center justify-between text-xs px-0.5">
-            <span className="text-slate-500 dark:text-slate-400">
-              {transferCandidateStudents.length}{' '}
-              {transferCandidateStudents.length === 1 ? 'aluno disponível' : 'alunos disponíveis'}
-            </span>
-            <div className="flex items-center gap-3">
-              {transferCandidateStudents.length > 0 && (
+          {/* Busca + Seleção rápida */}
+          <div className="space-y-2">
+            <div className="relative">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8AA0B8]" />
+              <input
+                type="text"
+                value={transferSearchQuery}
+                onChange={e => setTransferSearchQuery(e.target.value)}
+                placeholder="Pesquisar aluno por nome ou e-mail..."
+                className="w-full pl-10 pr-8 py-2.5 rounded-xl text-xs sm:text-sm font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#15345B] dark:text-white placeholder:text-[#8AA0B8] outline-none focus:border-[#1769D5] focus:ring-2 focus:ring-[#55A8FF]/25 shadow-2xs"
+              />
+              {transferSearchQuery && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const visibleIds = transferCandidateStudents.map(s => s.id)
-                    setTransferSelectedIds(prev => Array.from(new Set([...prev, ...visibleIds])))
-                  }}
-                  className="font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  onClick={() => setTransferSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
-                  Selecionar todos visíveis
-                </button>
-              )}
-              {transferSelectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setTransferSelectedIds([])}
-                  className="font-heading font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                >
-                  Limpar
+                  <X size={14} />
                 </button>
               )}
             </div>
+
+            <div className="flex items-center justify-between text-xs px-1">
+              <span className="font-medium text-[#55708F] dark:text-slate-400">
+                <strong className="font-heading text-[#15345B] dark:text-slate-200">{transferCandidateStudents.length}</strong>{' '}
+                {transferCandidateStudents.length === 1 ? 'aluno disponível' : 'alunos disponíveis'}
+              </span>
+              <div className="flex items-center gap-3">
+                {transferCandidateStudents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const visibleIds = transferCandidateStudents.map(s => s.id)
+                      setTransferSelectedIds(prev => Array.from(new Set([...prev, ...visibleIds])))
+                    }}
+                    className="font-heading font-bold text-[#1769D5] dark:text-[#55A8FF] hover:underline cursor-pointer"
+                  >
+                    Selecionar todos visíveis
+                  </button>
+                )}
+                {transferSelectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTransferSelectedIds([])}
+                    className="font-heading font-bold text-[#FF5C65] hover:underline cursor-pointer"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* Lista de Alunos com Checkboxes */}
-          <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+          {/* Lista de Alunos com visual AuraUP */}
+          <div className="max-h-60 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 shadow-2xs">
             {transferCandidateStudents.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="p-8 text-center text-xs text-[#55708F] dark:text-slate-400">
                 Nenhum aluno encontrado com os filtros atuais.
               </div>
             ) : (
               transferCandidateStudents.map(student => {
                 const checked = transferSelectedIds.includes(student.id)
                 const currentTurma = levels.find(l => l.id === (student.level_id || student.level?.id))
+                const displayName = getStudentDisplayName(student)
                 return (
                   <label
                     key={student.id}
-                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                    className={`px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition-all ${
                       checked
-                        ? 'bg-blue-50/70 dark:bg-blue-950/40'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        ? 'bg-[#E7F2FF]/80 dark:bg-blue-950/45'
+                        : 'hover:bg-[#F2F8FF]/70 dark:hover:bg-slate-800/50'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -5495,25 +5534,28 @@ function saveLocalAdminLevels(levelsList: any[]) {
                               : [...prev, student.id]
                           )
                         }
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                        className="w-4 h-4 rounded border-slate-300 text-[#1769D5] focus:ring-[#55A8FF] cursor-pointer shrink-0"
                       />
+                      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#55A8FF]/20 to-[#1769D5]/20 border border-[#55A8FF]/30 text-[#1769D5] dark:text-[#55A8FF] font-heading font-extrabold text-xs flex items-center justify-center shrink-0">
+                        {displayName.charAt(0).toUpperCase()}
+                      </div>
                       <div className="min-w-0">
-                        <div className="font-heading font-semibold text-xs sm:text-sm text-slate-800 dark:text-white truncate">
-                          {getStudentDisplayName(student)}
+                        <div className="font-heading font-bold text-xs sm:text-sm text-[#15345B] dark:text-white truncate">
+                          {displayName}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <div className="text-[11px] text-[#55708F] dark:text-slate-400 truncate">
                           {student.email}
                         </div>
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <span className="inline-block text-[10px] font-heading font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
+                    <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                      <span className="inline-block text-[10px] font-heading font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#15345B] dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
                         {currentTurma ? (currentTurma.code ? `${currentTurma.code} · ${currentTurma.name}` : currentTurma.name) : 'Sem turma'}
                       </span>
-                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                      <span className="text-[10px] font-heading font-extrabold text-[#FF9800]">
                         {student.xp || 0} XP
-                      </div>
+                      </span>
                     </div>
                   </label>
                 )
