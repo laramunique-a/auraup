@@ -108,23 +108,54 @@ export function useStudySession(deckId: string) {
           deckCountForMission = byDeck.size
 
           if (mode === 'mission-complete') {
-            // Até 20 cards de CADA baralho ainda NÃO concluído hoje na Missão Completa
+            // Até 20 cards de CADA baralho ainda NÃO concluído hoje na Missão Completa,
+            // ordenando os baralhos pelo que está há MAIS TEMPO sem estudo (rotação justa entre baralhos!)
             const missionStatus = getDailyMissionStatus(user.id)
             const doneDeckSet = new Set(missionStatus.completedDeckIds)
-            const selected: string[] = []
-            let remainingDecksCount = 0
+            const todayKey = new Date().toISOString().slice(0, 10)
+
+            const deckEntries: Array<{
+              deckId: string
+              ids: string[]
+              latestReview: string
+              dueCount: number
+            }> = []
 
             byDeck.forEach((ids, dId) => {
               if (doneDeckSet.has(dId)) return
-              remainingDecksCount++
+              let latestReview = ''
+              let dueCount = 0
+              for (const cId of ids) {
+                const rev = reviewMapForSelection.get(cId)
+                if (!rev || !rev.due_date || rev.due_date <= todayKey) {
+                  dueCount++
+                }
+                if (rev?.last_reviewed && rev.last_reviewed > latestReview) {
+                  latestReview = rev.last_reviewed
+                }
+              }
+              deckEntries.push({ deckId: dId, ids, latestReview, dueCount })
+            })
+
+            // Baralhos nunca estudados ou há mais tempo sem revisão vêm PRIMEIRO;
+            // empate favorece quem tem mais cards pendentes/novos
+            deckEntries.sort((a, b) => {
+              if (a.latestReview !== b.latestReview) {
+                return a.latestReview.localeCompare(b.latestReview)
+              }
+              return b.dueCount - a.dueCount
+            })
+
+            const selected: string[] = []
+            for (const entry of deckEntries) {
               selected.push(
-                ...selectSmartCardIds(ids, reviewMapForSelection, {
+                ...selectSmartCardIds(entry.ids, reviewMapForSelection, {
                   limit: MISSION_COMPLETE_CONFIG.maxPerDeck,
                   minNewQuota: 5,
                 })
               )
-            })
-            deckCountForMission = remainingDecksCount
+            }
+            deckCountForMission = deckEntries.length
             targetCardIds = selected
           } else if (mode === 'mission-mixed') {
             // 20 cards misturados de todos os baralhos respeitando rotação inteligente SM-2
