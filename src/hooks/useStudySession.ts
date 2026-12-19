@@ -7,6 +7,7 @@ import {
   resolveStudyMode,
   MISSION_COMPLETE_CONFIG,
   MISSION_MIXED_CONFIG,
+  selectSmartCardIds,
   type StudyMode,
 } from '../lib/studyModes'
 
@@ -92,55 +93,48 @@ export function useStudySession(deckId: string) {
         let deckCountForMission = 0
 
         if (mode === 'mission-complete' || mode === 'mission-mixed' || mode === 'total-review') {
-          // 1. Carrega apenas os IDs leves de todos os baralhos do usuário
+          // 1. Carrega apenas os IDs leves de todos os baralhos do usuário + revisões SM-2
           const cardRefs = await cardService.getAllUserCardIds(user.id)
-          const allCardIds = cardRefs.map(c => c.id)
           reviews = await reviewService.getReviewsForDeck('all', user.id)
-          const dueIds = await reviewService.getGlobalDueCardIds(user.id, allCardIds)
-          const dueSet = new Set(dueIds)
+          const reviewMapForSelection = new Map(reviews.map(r => [r.card_id, r]))
+
+          const byDeck = new Map<string, string[]>()
+          for (const ref of cardRefs) {
+            const list = byDeck.get(ref.deck_id) || []
+            list.push(ref.id)
+            byDeck.set(ref.deck_id, list)
+          }
+          deckCountForMission = byDeck.size
 
           if (mode === 'mission-complete') {
-            // Até 20 cards de CADA baralho do aluno (priorizando os vencidos de cada baralho)
-            const byDeck = new Map<string, string[]>()
-            for (const ref of cardRefs) {
-              const list = byDeck.get(ref.deck_id) || []
-              list.push(ref.id)
-              byDeck.set(ref.deck_id, list)
-            }
-
-            deckCountForMission = byDeck.size
+            // Até 20 cards de CADA baralho com rotação inteligente SM-2
+            // (Vencidos/Difíceis primeiro + reserva cota para Novos + Futuros mais antigos)
             const selected: string[] = []
             byDeck.forEach(ids => {
-              const dueInDeck = ids.filter(id => dueSet.has(id))
-              const restInDeck = ids.filter(id => !dueSet.has(id))
-              const prioritized = [...dueInDeck, ...restInDeck]
-              selected.push(...prioritized.slice(0, MISSION_COMPLETE_CONFIG.maxPerDeck))
+              selected.push(
+                ...selectSmartCardIds(ids, reviewMapForSelection, {
+                  limit: MISSION_COMPLETE_CONFIG.maxPerDeck,
+                  minNewQuota: 5,
+                })
+              )
             })
             targetCardIds = selected
           } else if (mode === 'mission-mixed') {
-            // 20 cards misturados de todos os baralhos (priorizando vencidos e embaralhando)
-            const byDeck = new Map<string, string[]>()
-            for (const ref of cardRefs) {
-              const list = byDeck.get(ref.deck_id) || []
-              list.push(ref.id)
-              byDeck.set(ref.deck_id, list)
-            }
-            deckCountForMission = byDeck.size
-
-            // Intercala cards entre os baralhos para garantir mistura real
-            const shuffledDecks = shuffleArray(
-              Array.from(byDeck.values()).map(ids => {
-                const d = shuffleArray(ids.filter(id => dueSet.has(id)))
-                const r = shuffleArray(ids.filter(id => !dueSet.has(id)))
-                return [...d, ...r]
-              })
+            // 20 cards misturados de todos os baralhos respeitando rotação inteligente SM-2
+            const prioritizedByDeck = shuffleArray(
+              Array.from(byDeck.values()).map(ids =>
+                selectSmartCardIds(ids, reviewMapForSelection, {
+                  limit: MISSION_MIXED_CONFIG.targetCards,
+                  minNewQuota: 5,
+                })
+              )
             )
 
             const mixed: string[] = []
             let round = 0
             while (mixed.length < MISSION_MIXED_CONFIG.targetCards) {
               let addedInRound = false
-              for (const deckList of shuffledDecks) {
+              for (const deckList of prioritizedByDeck) {
                 if (round < deckList.length) {
                   mixed.push(deckList[round])
                   addedInRound = true
@@ -152,16 +146,17 @@ export function useStudySession(deckId: string) {
             }
             targetCardIds = shuffleArray(mixed)
           } else {
-            // Revisão Total: todos os vencidos (ou todos os cards se não houver vencidos)
-            targetCardIds = dueIds.length > 0 ? dueIds : allCardIds
+            // Revisão Total: fila inteligente completa (Vencidos -> Novos -> Futuros em rotação)
+            const allCardIds = cardRefs.map(c => c.id)
+            targetCardIds = selectSmartCardIds(allCardIds, reviewMapForSelection)
           }
         } else {
-          // Modo Livre por Baralho
+          // Modo Livre por Baralho: rotação inteligente SM-2 dentro do baralho
           const cardRefs = await cardService.getCardIds(deckId)
           const allCardIds = cardRefs.map(c => c.id)
           reviews = await reviewService.getReviewsForDeck(deckId, user.id)
-          const dueIds = await reviewService.getDueCardIds(deckId, user.id, allCardIds)
-          targetCardIds = dueIds.length > 0 ? dueIds : allCardIds
+          const reviewMapForSelection = new Map(reviews.map(r => [r.card_id, r]))
+          targetCardIds = selectSmartCardIds(allCardIds, reviewMapForSelection)
           deckCountForMission = 1
         }
 
@@ -176,21 +171,8 @@ export function useStudySession(deckId: string) {
           review: reviewMap.get(c.id),
         }))
 
-        // 3. Organiza fila final
-        let finalQueue: StudyCard[] = []
-        if (mode === 'total-review') {
-          const grouped = studyCards.reduce((acc, card) => {
-            if (!acc[card.deck_id]) acc[card.deck_id] = []
-            acc[card.deck_id].push(card)
-            return acc
-          }, {} as Record<string, StudyCard[]>)
-          Object.values(grouped).forEach(deckCards => {
-            finalQueue.push(...deckCards)
-          })
-        } else {
-          // Preserva ordem planejada (por baralho na Missão Completa, misturada na Express, ordem do baralho no Modo Livre)
-          finalQueue = [...studyCards]
-        }
+        // 3. Organiza fila final preservando exatamente a ordem inteligente de prioridade e rotação
+        const finalQueue: StudyCard[] = [...studyCards]
 
         setMissionDeckCount(deckCountForMission)
         setTotal(finalQueue.length)
@@ -273,9 +255,25 @@ export function useStudySession(deckId: string) {
         console.warn('[ReviewService] Erro ao persistir revisão em segundo plano:', err)
       })
     } else {
+      // Registra imediatamente o lapso (Não Lembrei) no SM-2 para reduzir ease_factor
+      // e resetar repetitions = 0, garantindo que o card volte amanhã no topo da Prioridade 1!
+      reviewService.saveReview(user.id, cardToSave.id, 0).catch(err => {
+        console.warn('[ReviewService] Erro ao registrar lapso em segundo plano:', err)
+      })
+
+      const resetCard: StudyCard = {
+        ...cardToSave,
+        review: {
+          ...(cardToSave.review as any),
+          repetitions: 0,
+          interval: 1,
+          ease_factor: Math.max(1.3, ((cardToSave.review?.ease_factor as number) || 2.5) - 0.2),
+        },
+      }
+
       const insertPos = Math.min(remaining.length, Math.floor(Math.random() * 2) + 1)
       const newQueue = [...remaining]
-      newQueue.splice(insertPos, 0, cardToSave)
+      newQueue.splice(insertPos, 0, resetCard)
 
       setSessionClicks(prev => ({ ...prev, [cardToSave.id]: clickCount }))
       setQueue(newQueue)
@@ -283,7 +281,7 @@ export function useStudySession(deckId: string) {
       const sameCard = newQueue[0].id === cardToSave.id
       if (sameCard) {
         setCurrent(null)
-        setTimeout(() => setCurrent(cardToSave), 20)
+        setTimeout(() => setCurrent(resetCard), 20)
       } else {
         setCurrent(newQueue[0])
       }

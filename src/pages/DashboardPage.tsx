@@ -1199,7 +1199,7 @@ export function DashboardPage() {
           >
             <div className="min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[10px] font-heading font-extrabold uppercase tracking-wider text-[#FFB52E] mb-0.5">
-                <Flame size={12} className="fill-[#FFB52E]" /> De 20 em 20 • XP por card
+                <Flame size={12} className="fill-[#FFB52E]" /> De 20 em 20 • +5 XP/card
               </div>
               <div className="text-base sm:text-lg font-heading font-extrabold leading-tight">
                 Revisão Total

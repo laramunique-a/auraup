@@ -17,6 +17,8 @@ import {
 import type { Rating } from '../types'
 import {
   CHECKPOINT_BATCH_SIZE,
+  CARD_REWARD_XP,
+  CARD_REWARD_COINS,
   MISSION_COMPLETE_CONFIG,
   MISSION_MIXED_CONFIG,
   isMissionMode,
@@ -203,20 +205,12 @@ export function StudyPage() {
       recordReviewLocally(current.deck_id, rating)
       reviewService.logActivity(user.id, 1)
 
-      // Revisão Total e Modo Livre pontuam por card estudado;
+      // Revisão Total e Modo Livre pontuam o MESMO XP para Difícil, Bom e Fácil (+5 XP / +1 moeda);
+      // apenas Não Lembrei (0) não pontua (0 XP) e volta na fila.
       // Missões Principais pontuam somente ao concluir 100% da missão!
       if (!missionMode) {
-        let xp = 0
-        let coins = 0
-        if (rating === 3) {
-          xp = 10
-          coins = 2
-        } else if (rating === 2) {
-          xp = 5
-          coins = 1
-        } else if (rating === 1) {
-          xp = 2
-        }
+        const xp = rating >= 1 ? CARD_REWARD_XP : 0
+        const coins = rating >= 1 ? CARD_REWARD_COINS : 0
 
         if (xp > 0 || coins > 0) {
           setSessionXP(prev => prev + xp)
@@ -288,14 +282,14 @@ export function StudyPage() {
           ? {
               icon: <Flame size={13} className="shrink-0" />,
               label: 'Revisão Total',
-              detail: `Bloco ${currentBatchIndex + 1} • XP por card`,
+              detail: `Bloco ${currentBatchIndex + 1} • +${CARD_REWARD_XP} XP/card`,
               classes:
                 'bg-[#E7F2FF] dark:bg-blue-950/60 text-[#103B8F] dark:text-[#55A8FF] border-[#55A8FF]/40',
             }
           : {
               icon: <BookOpen size={13} className="shrink-0" />,
               label: currentDeckName || 'Modo Livre',
-              detail: `Bloco ${currentBatchIndex + 1} • XP por card`,
+              detail: `Bloco ${currentBatchIndex + 1} • +${CARD_REWARD_XP} XP/card`,
               classes:
                 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300/60 dark:border-emerald-800',
             }
