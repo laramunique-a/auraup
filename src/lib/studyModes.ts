@@ -19,8 +19,8 @@ export const MISSION_COMPLETE_CONFIG = {
   title: 'Missão Completa Diária',
   shortTitle: 'Missão Completa',
   maxPerDeck: 20,
-  rewardXP: 250,
-  rewardCoins: 40,
+  rewardXPPerDeck: 120,
+  rewardCoinsPerDeck: 15,
 } as const
 
 export const MISSION_MIXED_CONFIG = {
@@ -29,7 +29,7 @@ export const MISSION_MIXED_CONFIG = {
   shortTitle: 'Missão Express',
   targetCards: 20,
   rewardXP: 80,
-  rewardCoins: 12,
+  rewardCoins: 10,
 } as const
 
 export function resolveStudyMode(routeId?: string): StudyMode {
@@ -149,8 +149,11 @@ export function selectSmartCardIds(
 export interface DailyMissionStatus {
   completeDone: boolean
   mixedDone: boolean
+  completedDeckIds: string[]
   completedMode: 'mission-complete' | 'mission-mixed' | null
   anyDone: boolean
+  expressBlocked: boolean
+  completeBlocked: boolean
 }
 
 function getStorageKey(userId: string): string {
@@ -158,23 +161,43 @@ function getStorageKey(userId: string): string {
 }
 
 export function getDailyMissionStatus(userId?: string): DailyMissionStatus {
-  if (!userId) return { completeDone: false, mixedDone: false, completedMode: null, anyDone: false }
+  const empty: DailyMissionStatus = {
+    completeDone: false,
+    mixedDone: false,
+    completedDeckIds: [],
+    completedMode: null,
+    anyDone: false,
+    expressBlocked: false,
+    completeBlocked: false,
+  }
+  if (!userId) return empty
   try {
     const raw = localStorage.getItem(getStorageKey(userId))
-    if (!raw) return { completeDone: false, mixedDone: false, completedMode: null, anyDone: false }
+    if (!raw) return empty
     const parsed = JSON.parse(raw)
     const completeDone = Boolean(parsed.completeDone)
     const mixedDone = Boolean(parsed.mixedDone)
+    const completedDeckIds: string[] = Array.isArray(parsed.completedDeckIds)
+      ? parsed.completedDeckIds
+      : []
+    const hasCompleteProgress = completeDone || completedDeckIds.length > 0
     const completedMode: 'mission-complete' | 'mission-mixed' | null =
-      parsed.completedMode || (completeDone ? 'mission-complete' : mixedDone ? 'mission-mixed' : null)
+      parsed.completedMode ||
+      (hasCompleteProgress ? 'mission-complete' : mixedDone ? 'mission-mixed' : null)
+
     return {
       completeDone,
       mixedDone,
+      completedDeckIds,
       completedMode,
       anyDone: completeDone || mixedDone,
+      // Se já concluiu ao menos 1 baralho da Completa OU já fez a Express, Express fica bloqueada hoje
+      expressBlocked: mixedDone || hasCompleteProgress,
+      // Se já fez a Express OU concluiu 100% da Completa, Completa fica bloqueada hoje
+      completeBlocked: mixedDone || completeDone,
     }
   } catch {
-    return { completeDone: false, mixedDone: false, completedMode: null, anyDone: false }
+    return empty
   }
 }
 
@@ -185,11 +208,11 @@ export function markDailyMissionCompleted(
   const current = getDailyMissionStatus(userId)
   const completeDone = current.completeDone || mode === 'mission-complete'
   const mixedDone = current.mixedDone || mode === 'mission-mixed'
-  const next: DailyMissionStatus = {
+  const next = {
     completeDone,
     mixedDone,
+    completedDeckIds: current.completedDeckIds,
     completedMode: current.completedMode || mode,
-    anyDone: true,
   }
   try {
     localStorage.setItem(getStorageKey(userId), JSON.stringify(next))
@@ -197,5 +220,27 @@ export function markDailyMissionCompleted(
   } catch {
     // ignore storage errors
   }
-  return next
+  return getDailyMissionStatus(userId)
+}
+
+export function markMissionCompleteDeckDone(
+  userId: string,
+  deckId: string,
+  allDecksFinished: boolean
+): DailyMissionStatus {
+  const current = getDailyMissionStatus(userId)
+  const nextDeckIds = Array.from(new Set([...current.completedDeckIds, deckId]))
+  const next = {
+    completeDone: current.completeDone || allDecksFinished,
+    mixedDone: current.mixedDone,
+    completedDeckIds: nextDeckIds,
+    completedMode: current.completedMode || 'mission-complete',
+  }
+  try {
+    localStorage.setItem(getStorageKey(userId), JSON.stringify(next))
+    window.dispatchEvent(new CustomEvent('auraup_missions_updated'))
+  } catch {
+    // ignore storage errors
+  }
+  return getDailyMissionStatus(userId)
 }

@@ -348,11 +348,18 @@ export function DashboardPage() {
 
   const totalDue = Object.values(statsMap || {}).reduce((a, s) => a + (s?.due || 0), 0)
   const decksWithCards = decks.filter(d => (statsMap[d.id]?.total || 0) > 0)
+  const completedMissionDecksToday = decksWithCards.filter(d =>
+    dailyMissions.completedDeckIds.includes(d.id)
+  ).length
+  const remainingMissionDecksToday = Math.max(0, decksWithCards.length - completedMissionDecksToday)
   const totalCardsAllDecks = decks.reduce((acc, d) => acc + (statsMap[d.id]?.total || 0), 0)
-  const missionCompleteCardsCount = decksWithCards.reduce(
-    (acc, d) => acc + Math.min(MISSION_COMPLETE_CONFIG.maxPerDeck, statsMap[d.id]?.total || 0),
-    0
-  )
+  const missionCompleteCardsCount = decksWithCards
+    .filter(d => !dailyMissions.completedDeckIds.includes(d.id))
+    .reduce(
+      (acc, d) => acc + Math.min(MISSION_COMPLETE_CONFIG.maxPerDeck, statsMap[d.id]?.total || 0),
+      0
+    )
+  const missionCompleteMaxXP = decksWithCards.length * MISSION_COMPLETE_CONFIG.rewardXPPerDeck
   const missionMixedCardsCount = Math.min(MISSION_MIXED_CONFIG.targetCards, totalCardsAllDecks)
 
   const sortedDecks = [...decks].sort((a, b) => {
@@ -412,7 +419,7 @@ export function DashboardPage() {
               {/* Missão Completa Diária (Mobile) */}
               <div
                 className={`p-3 rounded-2xl border space-y-2 transition-opacity ${
-                  dailyMissions.anyDone && !dailyMissions.completeDone
+                  dailyMissions.completeBlocked && !dailyMissions.completeDone
                     ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 opacity-70'
                     : 'border-[#FF9800]/35 bg-gradient-to-br from-amber-50/90 to-white dark:from-amber-950/30 dark:to-slate-900'
                 }`}
@@ -421,41 +428,47 @@ export function DashboardPage() {
                   <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
                     <Trophy size={12} className="text-[#FF9800]" /> Missão Completa
                   </span>
-                  {dailyMissions.completeDone ? (
+                  {dailyMissions.completeDone || (decksWithCards.length > 0 && remainingMissionDecksToday === 0) ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold text-[#32C875]">
                       <CheckCircle2 size={12} /> Concluída Hoje
                     </span>
-                  ) : dailyMissions.anyDone ? (
+                  ) : dailyMissions.completeBlocked ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-heading font-bold text-slate-500 dark:text-slate-400">
                       <Lock size={11} /> Indisponível hoje
                     </span>
                   ) : (
                     <span className="text-[10px] font-heading font-extrabold px-2 py-0.5 rounded-lg bg-[#FF9800] text-white">
-                      +{MISSION_COMPLETE_CONFIG.rewardXP} XP
+                      +{MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP/baralho
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-[#55708F] dark:text-slate-300 leading-snug">
-                  {dailyMissions.completeDone
-                    ? 'Parabéns! Você concluiu a Missão Completa de hoje. Volta amanhã!'
-                    : dailyMissions.anyDone
+                  {dailyMissions.completeDone || (decksWithCards.length > 0 && remainingMissionDecksToday === 0)
+                    ? 'Parabéns! Você concluiu todos os baralhos da Missão Completa hoje!'
+                    : dailyMissions.completeBlocked
                       ? 'Você já fez a Missão Express hoje. Esta missão libera novamente amanhã.'
-                      : `Até 20 cards de cada baralho (${missionCompleteCardsCount} cards em ${decksWithCards.length} ${decksWithCards.length === 1 ? 'baralho' : 'baralhos'}). Pontua ao concluir tudo.`}
+                      : completedMissionDecksToday > 0
+                        ? `${completedMissionDecksToday}/${decksWithCards.length} baralhos feitos hoje! Restam ${remainingMissionDecksToday} (${missionCompleteCardsCount} cards).`
+                        : `Até 20 cards por baralho (${decksWithCards.length} ${decksWithCards.length === 1 ? 'baralho' : 'baralhos'}). Valida +${MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP a cada baralho concluído!`}
                 </p>
                 <Button
-                  variant={dailyMissions.anyDone ? 'secondary' : 'orange'}
+                  variant={dailyMissions.completeBlocked || remainingMissionDecksToday === 0 ? 'secondary' : 'orange'}
                   size="sm"
-                  disabled={dailyMissions.anyDone}
+                  disabled={dailyMissions.completeBlocked || remainingMissionDecksToday === 0}
                   onClick={() => navigate('/study/mission-complete')}
                   className="w-full !py-2 text-xs font-heading font-extrabold"
                 >
-                  {dailyMissions.completeDone ? (
+                  {dailyMissions.completeDone || (decksWithCards.length > 0 && remainingMissionDecksToday === 0) ? (
                     <>
                       <CheckCircle2 size={14} /> Missão Concluída Hoje
                     </>
-                  ) : dailyMissions.anyDone ? (
+                  ) : dailyMissions.completeBlocked ? (
                     <>
                       <Lock size={13} /> Disponível Amanhã
+                    </>
+                  ) : completedMissionDecksToday > 0 ? (
+                    <>
+                      <Trophy size={14} /> Continuar ({completedMissionDecksToday}/{decksWithCards.length} baralhos)
                     </>
                   ) : (
                     <>
@@ -469,10 +482,10 @@ export function DashboardPage() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={dailyMissions.anyDone}
+                  disabled={dailyMissions.expressBlocked}
                   onClick={() => navigate('/study/mission-mixed')}
                   className={`p-2.5 rounded-2xl border text-left space-y-1 transition-all ${
-                    dailyMissions.anyDone
+                    dailyMissions.expressBlocked
                       ? 'border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/60 opacity-65 cursor-not-allowed'
                       : 'border-[#55A8FF]/40 bg-[#E7F2FF]/70 dark:bg-blue-950/40 active:scale-95 cursor-pointer'
                   }`}
@@ -480,20 +493,20 @@ export function DashboardPage() {
                   <div className="flex items-center justify-between gap-1">
                     {dailyMissions.mixedDone ? (
                       <CheckCircle2 size={14} className="text-[#32C875]" />
-                    ) : dailyMissions.anyDone ? (
+                    ) : dailyMissions.expressBlocked ? (
                       <Lock size={13} className="text-slate-400" />
                     ) : (
                       <Zap size={14} className="text-[#1769D5] dark:text-[#55A8FF]" />
                     )}
                     <span className="text-[10px] font-heading font-extrabold text-[#1769D5] dark:text-[#55A8FF]">
-                      {dailyMissions.mixedDone ? 'Concluída' : dailyMissions.anyDone ? 'Amanhã' : `+${MISSION_MIXED_CONFIG.rewardXP} XP`}
+                      {dailyMissions.mixedDone ? 'Concluída' : dailyMissions.expressBlocked ? 'Amanhã' : `+${MISSION_MIXED_CONFIG.rewardXP} XP`}
                     </span>
                   </div>
                   <div className="text-xs font-heading font-extrabold text-[#15345B] dark:text-white leading-tight">
                     Missão Express
                   </div>
                   <div className="text-[10px] text-[#55708F] dark:text-slate-400">
-                    {dailyMissions.anyDone && !dailyMissions.mixedDone
+                    {dailyMissions.expressBlocked && !dailyMissions.mixedDone
                       ? 'Indisponível hoje'
                       : `${missionMixedCardsCount} cards misturados`}
                   </div>
@@ -1001,115 +1014,135 @@ export function DashboardPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          {/* MISSÃO 1: MISSÃO COMPLETA DIÁRIA (Principal — Maior Recompensa) */}
-          <div
-            className={`lg:col-span-7 card-3d p-5 sm:p-6 rounded-3xl border-2 flex flex-col justify-between gap-4 relative overflow-hidden transition-all ${
-              dailyMissions.anyDone && !dailyMissions.completeDone
-                ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 opacity-70'
-                : 'border-[#FF9800]/35 dark:border-amber-800/70 bg-gradient-to-br from-white via-[#FFFBF2] to-amber-50/70 dark:from-slate-800 dark:to-amber-950/25 shadow-[0_8px_0_rgba(255,152,0,0.10),0_18px_35px_rgba(16,59,143,0.08)]'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3.5 min-w-0">
-                <div
-                  className="w-12 h-12 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-[0_4px_0_#C26D00]"
-                  style={{
-                    background:
-                      dailyMissions.anyDone && !dailyMissions.completeDone
-                        ? '#94A3B8'
-                        : 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)',
-                  }}
-                >
-                  {dailyMissions.anyDone && !dailyMissions.completeDone ? <Lock size={22} /> : <Trophy size={24} />}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <span className="text-[11px] font-heading font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-lg bg-[#FF9800]/15 text-amber-800 dark:text-amber-300 border border-[#FF9800]/30">
-                      🏆 Missão Principal
-                    </span>
-                    {dailyMissions.completeDone ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-heading font-extrabold px-2.5 py-0.5 rounded-lg bg-[#32C875]/15 text-emerald-700 dark:text-emerald-300 border border-[#32C875]/40">
-                        <CheckCircle2 size={12} /> Concluída Hoje
-                      </span>
-                    ) : dailyMissions.anyDone ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-heading font-bold px-2.5 py-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                        <Lock size={11} /> Indisponível hoje
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-heading font-black px-2.5 py-0.5 rounded-lg text-white shadow-2xs" style={{ background: 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)' }}>
-                        +{MISSION_COMPLETE_CONFIG.rewardXP} XP • +{MISSION_COMPLETE_CONFIG.rewardCoins} 🟡
-                      </span>
-                    )}
+          {/* MISSÃO 1: MISSÃO COMPLETA DIÁRIA (Principal — Pontua a cada baralho concluído!) */}
+          {(() => {
+            const isCompleteFinished =
+              dailyMissions.completeDone ||
+              (decksWithCards.length > 0 && remainingMissionDecksToday === 0)
+            const isCompleteLockedByExpress = dailyMissions.completeBlocked && !isCompleteFinished
+            return (
+              <div
+                className={`lg:col-span-7 card-3d p-5 sm:p-6 rounded-3xl border-2 flex flex-col justify-between gap-4 relative overflow-hidden transition-all ${
+                  isCompleteLockedByExpress
+                    ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 opacity-70'
+                    : 'border-[#FF9800]/35 dark:border-amber-800/70 bg-gradient-to-br from-white via-[#FFFBF2] to-amber-50/70 dark:from-slate-800 dark:to-amber-950/25 shadow-[0_8px_0_rgba(255,152,0,0.10),0_18px_35px_rgba(16,59,143,0.08)]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div
+                      className="w-12 h-12 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-[0_4px_0_#C26D00]"
+                      style={{
+                        background: isCompleteLockedByExpress
+                          ? '#94A3B8'
+                          : 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)',
+                      }}
+                    >
+                      {isCompleteLockedByExpress ? <Lock size={22} /> : <Trophy size={24} />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <span className="text-[11px] font-heading font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-lg bg-[#FF9800]/15 text-amber-800 dark:text-amber-300 border border-[#FF9800]/30">
+                          🏆 Missão Principal
+                        </span>
+                        {isCompleteFinished ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-heading font-extrabold px-2.5 py-0.5 rounded-lg bg-[#32C875]/15 text-emerald-700 dark:text-emerald-300 border border-[#32C875]/40">
+                            <CheckCircle2 size={12} /> Concluída Hoje
+                          </span>
+                        ) : isCompleteLockedByExpress ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-heading font-bold px-2.5 py-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                            <Lock size={11} /> Indisponível hoje
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] font-heading font-black px-2.5 py-0.5 rounded-lg text-white shadow-2xs"
+                            style={{ background: 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)' }}
+                          >
+                            +{MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP • +{MISSION_COMPLETE_CONFIG.rewardCoinsPerDeck} 🟡 / baralho
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-lg sm:text-xl font-heading font-extrabold text-[#15345B] dark:text-white leading-snug">
+                        Missão Completa Diária
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1 leading-relaxed">
+                        {isCompleteFinished ? (
+                          <>Todos os baralhos de hoje foram concluídos! Volte amanhã ou pratique na <strong>Revisão Total</strong>.</>
+                        ) : isCompleteLockedByExpress ? (
+                          <>Você já concluiu a <strong>Missão Express</strong> hoje. Esta missão volta a ficar disponível amanhã.</>
+                        ) : completedMissionDecksToday > 0 ? (
+                          <>
+                            Você já garantiu <strong className="text-amber-700 dark:text-amber-300">{completedMissionDecksToday} de {decksWithCards.length} baralhos</strong> hoje!
+                            Continue de onde parou para ganhar <strong className="text-[#15345B] dark:text-white">+{MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP</strong> em cada baralho restante.
+                          </>
+                        ) : (
+                          <>
+                            Revise <strong className="text-[#15345B] dark:text-white">até 20 cards de cada baralho</strong>.
+                            Você ganha <strong className="text-amber-700 dark:text-amber-300">+{MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP a cada baralho concluído</strong> (até +{missionCompleteMaxXP} XP hoje)!
+                          </>
+                        )}
+                      </p>
+                    </div>
                   </div>
-                  <h3 className="text-lg sm:text-xl font-heading font-extrabold text-[#15345B] dark:text-white leading-snug">
-                    Missão Completa Diária
-                  </h3>
-                  <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1 leading-relaxed">
-                    {dailyMissions.completeDone ? (
-                      <>Missão cumprida hoje! Volte amanhã para uma nova rodada ou pratique na <strong>Revisão Total</strong>.</>
-                    ) : dailyMissions.anyDone ? (
-                      <>Você já concluiu a <strong>Missão Express</strong> hoje. Esta missão volta a ficar disponível amanhã.</>
-                    ) : (
-                      <>
-                        Revise <strong className="text-[#15345B] dark:text-white">até 20 cards de cada baralho</strong> da sua coleção.
-                        A recompensa máxima é liberada ao <strong className="text-amber-700 dark:text-amber-300">cumprir tudo</strong>!
-                      </>
-                    )}
-                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-amber-200/60 dark:border-amber-900/50">
+                  <div className="flex items-center gap-3 text-xs font-heading font-bold text-[#55708F] dark:text-slate-300 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900/70 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-slate-700">
+                      <Layers size={13} className="text-[#FF9800]" />
+                      <strong className="text-[#15345B] dark:text-white">
+                        {completedMissionDecksToday > 0 ? `${completedMissionDecksToday}/${decksWithCards.length}` : decksWithCards.length}
+                      </strong>{' '}
+                      {decksWithCards.length === 1 ? 'baralho' : 'baralhos'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900/70 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-slate-700">
+                      <Target size={13} className="text-[#1769D5] dark:text-[#55A8FF]" />
+                      <strong className="text-[#15345B] dark:text-white">{missionCompleteCardsCount}</strong>{' '}
+                      {completedMissionDecksToday > 0 ? 'cards restantes' : 'cards no total'}
+                    </span>
+                  </div>
+
+                  {totalCardsAllDecks > 0 ? (
+                    <Button
+                      variant={isCompleteFinished || isCompleteLockedByExpress ? 'secondary' : 'orange'}
+                      size="md"
+                      disabled={isCompleteFinished || isCompleteLockedByExpress}
+                      onClick={() => navigate('/study/mission-complete')}
+                      className="shrink-0 w-full sm:w-auto"
+                    >
+                      {isCompleteFinished ? (
+                        <>
+                          <CheckCircle2 size={16} /> Concluída Hoje
+                        </>
+                      ) : isCompleteLockedByExpress ? (
+                        <>
+                          <Lock size={15} /> Disponível Amanhã
+                        </>
+                      ) : completedMissionDecksToday > 0 ? (
+                        `Continuar Missão (${remainingMissionDecksToday} rest.) 🔥`
+                      ) : (
+                        'Começar Missão Completa 🔥'
+                      )}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={() => navigate('/store')}
+                      className="shrink-0 w-full sm:w-auto"
+                    >
+                      Explorar Loja ✨
+                    </Button>
+                  )}
                 </div>
               </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-amber-200/60 dark:border-amber-900/50">
-              <div className="flex items-center gap-3 text-xs font-heading font-bold text-[#55708F] dark:text-slate-300">
-                <span className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900/70 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-slate-700">
-                  <Layers size={13} className="text-[#FF9800]" />
-                  <strong className="text-[#15345B] dark:text-white">{decksWithCards.length}</strong>{' '}
-                  {decksWithCards.length === 1 ? 'baralho' : 'baralhos'}
-                </span>
-                <span className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900/70 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-slate-700">
-                  <Target size={13} className="text-[#1769D5] dark:text-[#55A8FF]" />
-                  <strong className="text-[#15345B] dark:text-white">{missionCompleteCardsCount}</strong> cards no total
-                </span>
-              </div>
-
-              {totalCardsAllDecks > 0 ? (
-                <Button
-                  variant={dailyMissions.anyDone ? 'secondary' : 'orange'}
-                  size="md"
-                  disabled={dailyMissions.anyDone}
-                  onClick={() => navigate('/study/mission-complete')}
-                  className="shrink-0 w-full sm:w-auto"
-                >
-                  {dailyMissions.completeDone ? (
-                    <>
-                      <CheckCircle2 size={16} /> Concluída Hoje
-                    </>
-                  ) : dailyMissions.anyDone ? (
-                    <>
-                      <Lock size={15} /> Disponível Amanhã
-                    </>
-                  ) : (
-                    'Começar Missão Completa 🔥'
-                  )}
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => navigate('/store')}
-                  className="shrink-0 w-full sm:w-auto"
-                >
-                  Explorar Loja ✨
-                </Button>
-              )}
-            </div>
-          </div>
+            )
+          })()}
 
           {/* MISSÃO 2: MISSÃO EXPRESS (20 CARDS MISTURADOS — Menor XP) */}
           <div
             className={`lg:col-span-5 card-3d p-5 sm:p-6 rounded-3xl border-2 flex flex-col justify-between gap-4 relative overflow-hidden transition-all ${
-              dailyMissions.anyDone && !dailyMissions.mixedDone
+              dailyMissions.expressBlocked && !dailyMissions.mixedDone
                 ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 opacity-70'
                 : 'border-[#55A8FF]/35 dark:border-blue-800/70 bg-gradient-to-br from-white via-[#F2F8FF] to-[#E7F2FF]/80 dark:from-slate-800 dark:to-blue-950/30 shadow-[0_8px_0_rgba(16,59,143,0.08),0_18px_35px_rgba(16,59,143,0.08)]'
             }`}
@@ -1119,12 +1152,12 @@ export function DashboardPage() {
                 className="w-12 h-12 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-[0_4px_0_#103B8F]"
                 style={{
                   background:
-                    dailyMissions.anyDone && !dailyMissions.mixedDone
+                    dailyMissions.expressBlocked && !dailyMissions.mixedDone
                       ? '#94A3B8'
                       : 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)',
                 }}
               >
-                {dailyMissions.anyDone && !dailyMissions.mixedDone ? <Lock size={22} /> : <Zap size={24} className="fill-white" />}
+                {dailyMissions.expressBlocked && !dailyMissions.mixedDone ? <Lock size={22} /> : <Zap size={24} className="fill-white" />}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap mb-1">
@@ -1135,7 +1168,7 @@ export function DashboardPage() {
                     <span className="inline-flex items-center gap-1 text-[11px] font-heading font-extrabold px-2.5 py-0.5 rounded-lg bg-[#32C875]/15 text-emerald-700 dark:text-emerald-300 border border-[#32C875]/40">
                       <CheckCircle2 size={12} /> Concluída Hoje
                     </span>
-                  ) : dailyMissions.anyDone ? (
+                  ) : dailyMissions.expressBlocked ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-heading font-bold px-2.5 py-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                       <Lock size={11} /> Indisponível hoje
                     </span>
@@ -1151,8 +1184,8 @@ export function DashboardPage() {
                 <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1 leading-relaxed">
                   {dailyMissions.mixedDone ? (
                     <>Missão Express concluída hoje! Amanhã ambas as missões estarão liberadas novamente.</>
-                  ) : dailyMissions.anyDone ? (
-                    <>Você já concluiu a <strong>Missão Completa</strong> hoje. Esta missão libera novamente amanhã.</>
+                  ) : dailyMissions.expressBlocked ? (
+                    <>Você já iniciou/concluiu a <strong>Missão Completa</strong> hoje. Esta missão libera novamente amanhã.</>
                   ) : (
                     <>
                       <strong className="text-[#15345B] dark:text-white">{missionMixedCardsCount} cards misturados</strong> de todos os seus baralhos para manter o ritmo em poucos minutos.
@@ -1169,9 +1202,9 @@ export function DashboardPage() {
 
               {totalCardsAllDecks > 0 ? (
                 <Button
-                  variant={dailyMissions.anyDone ? 'secondary' : 'primary'}
+                  variant={dailyMissions.expressBlocked ? 'secondary' : 'primary'}
                   size="md"
-                  disabled={dailyMissions.anyDone}
+                  disabled={dailyMissions.expressBlocked}
                   onClick={() => navigate('/study/mission-mixed')}
                   className="shrink-0"
                 >
@@ -1179,7 +1212,7 @@ export function DashboardPage() {
                     <>
                       <CheckCircle2 size={15} /> Concluída Hoje
                     </>
-                  ) : dailyMissions.anyDone ? (
+                  ) : dailyMissions.expressBlocked ? (
                     <>
                       <Lock size={14} /> Disponível Amanhã
                     </>

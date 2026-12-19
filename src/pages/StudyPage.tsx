@@ -24,6 +24,7 @@ import {
   isMissionMode,
   getDailyMissionStatus,
   markDailyMissionCompleted,
+  markMissionCompleteDeckDone,
 } from '../lib/studyModes'
 
 function formatDuration(seconds: number): string {
@@ -95,7 +96,7 @@ export function StudyPage() {
   const missionMode = isMissionMode(mode)
   const missionReward =
     mode === 'mission-complete'
-      ? { xp: MISSION_COMPLETE_CONFIG.rewardXP, coins: MISSION_COMPLETE_CONFIG.rewardCoins }
+      ? { xp: MISSION_COMPLETE_CONFIG.rewardXPPerDeck, coins: MISSION_COMPLETE_CONFIG.rewardCoinsPerDeck }
       : { xp: MISSION_MIXED_CONFIG.rewardXP, coins: MISSION_MIXED_CONFIG.rewardCoins }
 
   const [sessionXP, setSessionXP] = useState(0)
@@ -103,24 +104,30 @@ export function StudyPage() {
   const [floatingXP, setFloatingXP] = useState<{ text: string; id: number } | null>(null)
   const [checkpointOpen, setCheckpointOpen] = useState(false)
   const [lastCheckpointCount, setLastCheckpointCount] = useState(0)
+  const [missionDeckPopup, setMissionDeckPopup] = useState<{ deckName: string; decksDone: number } | null>(null)
+  const [completedDecksInSession, setCompletedDecksInSession] = useState(0)
   const [exitMissionConfirmOpen, setExitMissionConfirmOpen] = useState(false)
   const [missionAlreadyClaimedToday, setMissionAlreadyClaimedToday] = useState(false)
   const [missionBlockedOnEntry, setMissionBlockedOnEntry] = useState(false)
   const missionRewardGrantedRef = useRef(false)
 
-  // Checa se QUALQUER missão principal já foi concluída hoje ao entrar na sessão (exclusivas entre si)
+  // Checa bloqueio exclusivo das missões ao entrar na sessão
   useEffect(() => {
     missionRewardGrantedRef.current = false
     setSessionXP(0)
     setSessionCoins(0)
     setCheckpointOpen(false)
     setLastCheckpointCount(0)
+    setMissionDeckPopup(null)
+    setCompletedDecksInSession(0)
     setExitMissionConfirmOpen(false)
 
     if (user?.id && missionMode) {
       const status = getDailyMissionStatus(user.id)
-      setMissionAlreadyClaimedToday(status.anyDone)
-      setMissionBlockedOnEntry(status.anyDone)
+      const isBlocked =
+        mode === 'mission-complete' ? status.completeBlocked : status.expressBlocked
+      setMissionAlreadyClaimedToday(isBlocked)
+      setMissionBlockedOnEntry(isBlocked)
     } else {
       setMissionAlreadyClaimedToday(false)
       setMissionBlockedOnEntry(false)
@@ -150,8 +157,10 @@ export function StudyPage() {
       reviewService.logActivity(user.id, 1)
       profileService.updateStreak(user.id)
 
+      // Missão Express entrega recompensa única ao concluir todos os 20 cards
+      // (Missão Completa já premia a cada baralho concluído em handleRating!)
       if (
-        missionMode &&
+        mode === 'mission-mixed' &&
         !finishedEarly &&
         total > 0 &&
         reviewed >= total &&
@@ -160,15 +169,12 @@ export function StudyPage() {
         missionRewardGrantedRef.current = true
         const currentStatus = getDailyMissionStatus(user.id)
 
-        if (!currentStatus.anyDone) {
-          setSessionXP(missionReward.xp)
-          setSessionCoins(missionReward.coins)
-          addEconomyReward(missionReward.xp, missionReward.coins)
-          profileService.addReward(user.id, missionReward.xp, missionReward.coins)
-          markDailyMissionCompleted(
-            user.id,
-            mode === 'mission-complete' ? 'mission-complete' : 'mission-mixed'
-          )
+        if (!currentStatus.expressBlocked) {
+          setSessionXP(MISSION_MIXED_CONFIG.rewardXP)
+          setSessionCoins(MISSION_MIXED_CONFIG.rewardCoins)
+          addEconomyReward(MISSION_MIXED_CONFIG.rewardXP, MISSION_MIXED_CONFIG.rewardCoins)
+          profileService.addReward(user.id, MISSION_MIXED_CONFIG.rewardXP, MISSION_MIXED_CONFIG.rewardCoins)
+          markDailyMissionCompleted(user.id, 'mission-mixed')
         } else {
           setMissionAlreadyClaimedToday(true)
         }
@@ -195,18 +201,18 @@ export function StudyPage() {
     }
   }, [stop])
 
-  const handleRating = (rating: Rating) => {
-    if (checkpointOpen) return
+  const handleRating = async (rating: Rating) => {
+    if (checkpointOpen || missionDeckPopup) return
     stop()
     playRewardSound(rating)
 
-    if (current && user) {
-      recordReviewLocally(current.deck_id, rating)
+    const currentCard = current
+    if (currentCard && user) {
+      recordReviewLocally(currentCard.deck_id, rating)
       reviewService.logActivity(user.id, 1)
 
       // Revisão Total e Modo Livre pontuam o MESMO XP para Difícil, Bom e Fácil (+5 XP / +1 moeda);
       // apenas Não Lembrei (0) não pontua (0 XP) e volta na fila.
-      // Missões Principais pontuam somente ao concluir 100% da missão!
       if (!missionMode) {
         const xp = rating >= 1 ? CARD_REWARD_XP : 0
         const coins = rating >= 1 ? CARD_REWARD_COINS : 0
@@ -223,7 +229,30 @@ export function StudyPage() {
       }
     }
 
-    submitRating(rating)
+    const res = await submitRating(rating)
+
+    // Missão Completa Diária: valida e credita XP + moedas a cada baralho (até 20 cards) concluído!
+    if (mode === 'mission-complete' && user && res.graduated && res.finishedDeckId) {
+      const deckName = decks.find(d => d.id === res.finishedDeckId)?.name || 'Baralho'
+      const xpGain = MISSION_COMPLETE_CONFIG.rewardXPPerDeck
+      const coinsGain = MISSION_COMPLETE_CONFIG.rewardCoinsPerDeck
+
+      setSessionXP(prev => prev + xpGain)
+      setSessionCoins(prev => prev + coinsGain)
+      addEconomyReward(xpGain, coinsGain)
+      profileService.addReward(user.id, xpGain, coinsGain)
+      markMissionCompleteDeckDone(user.id, res.finishedDeckId, Boolean(res.isLastCard))
+
+      const nextDecksDone = completedDecksInSession + 1
+      setCompletedDecksInSession(nextDecksDone)
+
+      setFloatingXP({ text: `+${xpGain} XP 🏆`, id: Date.now() })
+      setTimeout(() => setFloatingXP(null), 1100)
+
+      if (!res.isLastCard) {
+        setMissionDeckPopup({ deckName, decksDone: nextDecksDone })
+      }
+    }
   }
 
   const handleExitClick = () => {
@@ -261,9 +290,7 @@ export function StudyPage() {
       ? {
           icon: <Trophy size={13} className="shrink-0" />,
           label: 'Missão Completa',
-          detail: missionAlreadyClaimedToday
-            ? 'Recompensa diária já resgatada'
-            : `+${MISSION_COMPLETE_CONFIG.rewardXP} XP ao concluir tudo`,
+          detail: `+${MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP por baralho concluído`,
           classes:
             'bg-gradient-to-r from-[#FFB52E]/20 to-[#FF9800]/20 text-amber-800 dark:text-amber-300 border-[#FF9800]/40',
         }
@@ -381,9 +408,13 @@ export function StudyPage() {
                 'Você ainda não possui cards nos seus baralhos. Visite a Loja ou crie seu primeiro baralho!'
               ) : mode === 'mission-complete' ? (
                 <>
-                  Você completou todos os <strong className="text-aura-blue font-extrabold">{reviewed} cards</strong> distribuídos em{' '}
-                  <strong className="text-aura-blue font-extrabold">{missionDeckCount}</strong>{' '}
-                  {missionDeckCount === 1 ? 'baralho' : 'baralhos'}!
+                  Você concluiu <strong className="text-aura-blue font-extrabold">{completedDecksInSession}</strong>{' '}
+                  {completedDecksInSession === 1 ? 'baralho' : 'baralhos'} ({reviewed} cards) na Missão Completa!
+                  {finishedEarly && remainingCount > 0 && (
+                    <span className="block text-[11px] font-semibold text-[#55708F] dark:text-slate-400 mt-1">
+                      Você ainda pode voltar hoje para concluir os baralhos restantes e ganhar mais XP!
+                    </span>
+                  )}
                 </>
               ) : (
                 <>
@@ -686,6 +717,82 @@ export function StudyPage() {
       </Modal>
 
       {/* ========================================================================== */}
+      {/* POP-UP DE BARALHO CONCLUÍDO NA MISSÃO COMPLETA (+120 XP / +15 moedas)     */}
+      {/* ========================================================================== */}
+      <Modal
+        open={Boolean(missionDeckPopup)}
+        onClose={() => setMissionDeckPopup(null)}
+        title="🏆 Baralho Concluído na Missão!"
+        maxWidth="460px"
+      >
+        {missionDeckPopup && (
+          <div className="space-y-4 text-center py-1">
+            <div
+              className="w-16 h-16 mx-auto rounded-2xl text-white flex items-center justify-center text-3xl shadow-[0_5px_0_#C26D00]"
+              style={{ background: 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)' }}
+            >
+              🏆
+            </div>
+
+            <div>
+              <span className="inline-block px-3 py-1 rounded-full text-[11px] font-heading font-extrabold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 mb-2">
+                +{MISSION_COMPLETE_CONFIG.rewardXPPerDeck} XP • +{MISSION_COMPLETE_CONFIG.rewardCoinsPerDeck} moedas garantidos!
+              </span>
+              <h3 className="text-xl font-heading font-extrabold text-[#15345B] dark:text-white">
+                "{missionDeckPopup.deckName}" concluído!
+              </h3>
+              <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1">
+                Você já completou <strong>{missionDeckPopup.decksDone} de {missionDeckCount}</strong>{' '}
+                {missionDeckCount === 1 ? 'baralho' : 'baralhos'} desta sessão. Deseja seguir para o próximo baralho ou finalizar por agora?
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50/70 dark:from-amber-950/30 dark:to-slate-900 border border-[#FF9800]/30 shadow-[0_3px_0_rgba(255,152,0,0.08)]">
+                <div className="flex items-center justify-center gap-1 text-lg font-heading font-extrabold text-[#FF9800]">
+                  <Sparkles size={16} /> +{sessionXP} XP
+                </div>
+                <div className="text-[10px] font-heading font-bold uppercase text-amber-800/70 dark:text-amber-300/80">
+                  Garantido hoje
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-gradient-to-br from-[#E7F2FF] to-white dark:from-blue-950/30 dark:to-slate-900 border border-[#55A8FF]/35 shadow-[0_3px_0_rgba(23,105,213,0.08)]">
+                <div className="flex items-center justify-center gap-1 text-lg font-heading font-extrabold text-[#1769D5] dark:text-[#55A8FF]">
+                  <Coins size={16} /> +{sessionCoins}
+                </div>
+                <div className="text-[10px] font-heading font-bold uppercase text-[#55708F] dark:text-slate-400">
+                  Moedas
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <Button
+                variant="orange"
+                size="lg"
+                fullWidth
+                onClick={() => setMissionDeckPopup(null)}
+              >
+                Continuar Próximo Baralho 🚀
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                fullWidth
+                onClick={() => {
+                  setMissionDeckPopup(null)
+                  finishEarly()
+                }}
+              >
+                <BarChart3 size={16} /> Finalizar por Agora e Ver Métricas
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ========================================================================== */}
       {/* CONFIRMAÇÃO DE SAÍDA DURANTE MISSÃO INCOMPLETA                            */}
       {/* ========================================================================== */}
       <Modal
@@ -703,7 +810,7 @@ export function StudyPage() {
                 navigate('/')
               }}
             >
-              Sair sem recompensa
+              Sair agora
             </Button>
             <Button
               variant="primary"
@@ -719,13 +826,25 @@ export function StudyPage() {
           <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-[#FF9800]/40 flex items-start gap-2.5">
             <AlertTriangle size={18} className="text-[#FF9800] shrink-0 mt-0.5" />
             <p className="text-xs sm:text-sm text-amber-950 dark:text-amber-200 leading-relaxed">
-              Esta missão só entrega os{' '}
-              <strong>+{missionReward.xp} XP e +{missionReward.coins} moedas</strong>{' '}
-              quando você conclui <strong>100% dos cards</strong> ({reviewed} de {total} concluídos até agora).
+              {mode === 'mission-complete' ? (
+                <>
+                  Se você sair antes de terminar o <strong>baralho atual</strong>, não receberá os{' '}
+                  <strong>+{missionReward.xp} XP e +{missionReward.coins} moedas</strong> deste baralho.
+                  {completedDecksInSession > 0 && (
+                    <> Os <strong>{completedDecksInSession}</strong> {completedDecksInSession === 1 ? 'baralho já concluído' : 'baralhos já concluídos'} já estão garantidos!</>
+                  )}
+                </>
+              ) : (
+                <>
+                  Esta missão só entrega os{' '}
+                  <strong>+{missionReward.xp} XP e +{missionReward.coins} moedas</strong>{' '}
+                  quando você conclui <strong>100% dos cards</strong> ({reviewed} de {total} concluídos até agora).
+                </>
+              )}
             </p>
           </div>
           <p className="text-xs text-[#55708F] dark:text-slate-400">
-            Os cards que você já revisou ficam salvos na sua repetição espaçada, mas a recompensa da missão só é liberada ao terminar tudo.
+            Os cards que você já revisou ficam salvos na sua repetição espaçada.
           </p>
         </div>
       </Modal>

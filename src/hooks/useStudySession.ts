@@ -8,6 +8,7 @@ import {
   MISSION_COMPLETE_CONFIG,
   MISSION_MIXED_CONFIG,
   selectSmartCardIds,
+  getDailyMissionStatus,
   type StudyMode,
 } from '../lib/studyModes'
 
@@ -107,10 +108,15 @@ export function useStudySession(deckId: string) {
           deckCountForMission = byDeck.size
 
           if (mode === 'mission-complete') {
-            // Até 20 cards de CADA baralho com rotação inteligente SM-2
-            // (Vencidos/Difíceis primeiro + reserva cota para Novos + Futuros mais antigos)
+            // Até 20 cards de CADA baralho ainda NÃO concluído hoje na Missão Completa
+            const missionStatus = getDailyMissionStatus(user.id)
+            const doneDeckSet = new Set(missionStatus.completedDeckIds)
             const selected: string[] = []
-            byDeck.forEach(ids => {
+            let remainingDecksCount = 0
+
+            byDeck.forEach((ids, dId) => {
+              if (doneDeckSet.has(dId)) return
+              remainingDecksCount++
               selected.push(
                 ...selectSmartCardIds(ids, reviewMapForSelection, {
                   limit: MISSION_COMPLETE_CONFIG.maxPerDeck,
@@ -118,6 +124,7 @@ export function useStudySession(deckId: string) {
                 })
               )
             })
+            deckCountForMission = remainingDecksCount
             targetCardIds = selected
           } else if (mode === 'mission-mixed') {
             // 20 cards misturados de todos os baralhos respeitando rotação inteligente SM-2
@@ -221,8 +228,8 @@ export function useStudySession(deckId: string) {
     setCurrent(null)
   }, [])
 
-  async function submitRating(rating: Rating) {
-    if (!user || !current) return
+  async function submitRating(rating: Rating): Promise<{ graduated: boolean; finishedDeckId?: string; isLastCard?: boolean }> {
+    if (!user || !current) return { graduated: false }
 
     setRatingCounts(prev => ({ ...prev, [rating]: (prev[rating] || 0) + 1 }))
 
@@ -242,8 +249,12 @@ export function useStudySession(deckId: string) {
         return next
       })
 
+      const stillHasCardsOfSameDeck = remaining.some(c => c.deck_id === cardToSave.deck_id)
+      const finishedDeckId = !stillHasCardsOfSameDeck ? cardToSave.deck_id : undefined
+      const isLastCard = remaining.length === 0
+
       setQueue(remaining)
-      if (remaining.length === 0) {
+      if (isLastCard) {
         setSessionDone(true)
         setEndTime(Date.now())
         setCurrent(null)
@@ -254,6 +265,8 @@ export function useStudySession(deckId: string) {
       reviewService.saveReview(user.id, cardToSave.id, rating).catch(err => {
         console.warn('[ReviewService] Erro ao persistir revisão em segundo plano:', err)
       })
+
+      return { graduated: true, finishedDeckId, isLastCard }
     } else {
       // Registra imediatamente o lapso (Não Lembrei) no SM-2 para reduzir ease_factor
       // e resetar repetitions = 0, garantindo que o card volte amanhã no topo da Prioridade 1!
@@ -271,7 +284,14 @@ export function useStudySession(deckId: string) {
         },
       }
 
-      const insertPos = Math.min(remaining.length, Math.floor(Math.random() * 2) + 1)
+      // Na Missão Completa, reinserir o card esquecido dentro do bloco do MESMO baralho!
+      let sameDeckEnd = remaining.length
+      if (mode === 'mission-complete') {
+        const firstOtherIdx = remaining.findIndex(c => c.deck_id !== cardToSave.deck_id)
+        sameDeckEnd = firstOtherIdx === -1 ? remaining.length : firstOtherIdx
+      }
+
+      const insertPos = Math.min(sameDeckEnd, Math.floor(Math.random() * 2) + 1)
       const newQueue = [...remaining]
       newQueue.splice(insertPos, 0, resetCard)
 
@@ -285,6 +305,8 @@ export function useStudySession(deckId: string) {
       } else {
         setCurrent(newQueue[0])
       }
+
+      return { graduated: false }
     }
   }
 
