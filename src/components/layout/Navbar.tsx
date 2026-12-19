@@ -63,7 +63,7 @@ function getUserSpaceLevel(user: any) {
 
 export function Navbar() {
   const { user, signOut } = useAuth()
-  const { streak, coins } = useEconomy()
+  const { streak, coins, rank } = useEconomy()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -178,7 +178,14 @@ export function Navbar() {
                   aria-expanded={menuOpen}
                   className="flex items-center gap-2 p-0.5 rounded-full hover:ring-2 hover:ring-blue-400/40 transition-all active:scale-95 cursor-pointer select-none"
                 >
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-50 to-indigo-50 dark:from-slate-800 dark:to-slate-700 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-sm shadow-2xs">
+                  <div
+                    title={isAdmin ? 'Comandante Admin' : `${rank.tier.name} • Nível ${rank.level}`}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm shadow-2xs ${
+                      isAdmin
+                        ? 'bg-gradient-to-tr from-blue-50 to-indigo-50 dark:from-slate-800 dark:to-slate-700 border border-slate-200/80 dark:border-slate-700'
+                        : `${rank.tier.avatarBorderClass} ${rank.tier.avatarBgClass}`
+                    }`}
+                  >
                     {isAdmin ? '👑' : (AVATARS[user.avatar_id] || '🦊')}
                   </div>
                   

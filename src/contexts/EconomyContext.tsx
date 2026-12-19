@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef, type ReactNode } from 'react'
 import { profileService } from '../services/profile.service'
+import { getXpRankProgress, type XpRankProgress } from '../lib/xpRanks'
 
 export interface EconomyState {
   xp: number
@@ -8,6 +9,7 @@ export interface EconomyState {
   level: number
   xpForNextLevel: number
   progressToNextLevel: number
+  rank: XpRankProgress
 }
 
 export interface EconomyContextValue extends EconomyState {
@@ -21,7 +23,6 @@ export interface EconomyContextValue extends EconomyState {
 
 const STORAGE_KEY = 'uply_economy_state'
 const LAST_ACTIVE_KEY = 'uply_last_active_date'
-const XP_PER_LEVEL = 100
 
 const EconomyContext = createContext<EconomyContextValue | null>(null)
 
@@ -37,16 +38,12 @@ function getYesterdayString(): string {
 }
 
 function calculateLevelInfo(xp: number) {
-  const safeXP = Math.max(0, xp)
-  const level = Math.floor(safeXP / XP_PER_LEVEL) + 1
-  const currentLevelXP = safeXP % XP_PER_LEVEL
-  const xpForNextLevel = XP_PER_LEVEL - currentLevelXP
-  const progressToNextLevel = Math.min(100, Math.floor((currentLevelXP / XP_PER_LEVEL) * 100))
-  
+  const rank = getXpRankProgress(xp)
   return {
-    level,
-    xpForNextLevel,
-    progressToNextLevel,
+    level: rank.level,
+    xpForNextLevel: rank.xpForNextLevel,
+    progressToNextLevel: rank.progressToNextLevel,
+    rank,
   }
 }
 
@@ -267,7 +264,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(LAST_ACTIVE_KEY)
   }, [])
 
-  const { level, xpForNextLevel, progressToNextLevel } = calculateLevelInfo(xp)
+  const { level, xpForNextLevel, progressToNextLevel, rank } = calculateLevelInfo(xp)
 
   return (
     <EconomyContext.Provider
@@ -278,6 +275,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         level,
         xpForNextLevel,
         progressToNextLevel,
+        rank,
         addXP,
         addCoins,
         addReward,

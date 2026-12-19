@@ -21,6 +21,8 @@ import { wordsOfTheDayService, INITIAL_WORDS_OF_THE_DAY, type WordOfTheDay } fro
 import { GLOBAL_RANKING_MOCK, CLASS_RANKING_MOCK } from '../mockData'
 import { getAcademicLevel } from '../lib/academicLevels'
 import { useSpeech } from '../hooks/useSpeech'
+import { formatXP } from '../lib/xpRanks'
+import { RankTiersModal } from '../components/common/RankTiersModal'
 import {
   MISSION_COMPLETE_CONFIG,
   MISSION_MIXED_CONFIG,
@@ -42,12 +44,14 @@ export function DashboardPage() {
     streak: liveStreak,
     level, 
     xpForNextLevel, 
-    progressToNextLevel 
+    progressToNextLevel,
+    rank,
   } = useEconomy()
 
   const { decks, loading, statsMap, createDeck, deleteDeck, reload, refreshStats } = useDecks()
   const { speak } = useSpeech()
   const [showCreate, setShowCreate] = useState(false)
+  const [showRanksModal, setShowRanksModal] = useState(false)
   const [deckName, setDeckName] = useState('')
   const [creating, setCreating] = useState(false)
   const [activity, setActivity] = useState<Record<string, number>>({})
@@ -385,22 +389,29 @@ export function DashboardPage() {
       <div className="block md:hidden space-y-3.5 w-full max-w-full">
         {/* Card de Missões Principais Diárias (Mobile — Padrão AuraUP design.md) */}
         <section className="card-3d p-3.5 sm:p-4 rounded-2xl border border-[#55A8FF]/30 dark:border-slate-700 bg-gradient-to-br from-white to-[#F2F8FF] dark:from-slate-800 dark:to-slate-900 shadow-[0_5px_0_rgba(16,59,143,0.08)] space-y-3">
-          {/* Top: Saudação com Nome e Nível */}
+          {/* Top: Saudação com Nome e Patente/Nível */}
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-2">
             <h1 className="text-sm sm:text-base font-heading font-extrabold text-[#15345B] dark:text-white truncate">
               Olá, <span className="text-[#1769D5] dark:text-[#55A8FF]">{user?.nickname || user?.name?.split(' ')[0] || 'Estudante'}</span>! 👋
             </h1>
-            <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold text-[#1769D5] dark:text-blue-300 bg-[#E7F2FF] dark:bg-blue-950/60 border border-[#55A8FF]/40 dark:border-blue-900 px-2 py-0.5 rounded-lg shadow-2xs shrink-0">
-              🛡️ Nível {level}
-            </span>
+            <button
+              type="button"
+              onClick={() => setShowRanksModal(true)}
+              title="Ver todas as patentes"
+              className={`inline-flex items-center gap-1 text-[10px] font-heading font-extrabold px-2 py-0.5 rounded-full border shadow-2xs shrink-0 cursor-pointer active:scale-95 transition-transform ${rank.tier.badgeClass}`}
+            >
+              <span>{rank.tier.emoji}</span>
+              <span>{rank.tier.shortName}</span>
+              <span className="opacity-75">• Nv. {level}</span>
+            </button>
           </div>
 
-          {/* Barra de Progresso do Nível */}
+          {/* Barra de Progresso do Nível e Próxima Patente */}
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold text-[#55708F] dark:text-slate-400">
-              <span>Progresso do Nível</span>
+              <span>Progresso do Nível {level}</span>
               <span className="font-heading font-extrabold text-[#FF9800]">
-                Faltam {xpForNextLevel} XP ⭐
+                Faltam {formatXP(xpForNextLevel)} XP ⭐
               </span>
             </div>
             <div className="w-full h-2 bg-slate-100 dark:bg-slate-700/80 rounded-full overflow-hidden p-0.5 border border-slate-200/60 dark:border-slate-600/80">
@@ -408,10 +419,20 @@ export function DashboardPage() {
                 className="h-full rounded-full transition-all duration-500"
                 style={{
                   width: `${Math.max(6, progressToNextLevel)}%`,
-                  background: 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)',
+                  background: rank.tier.progressGradient,
                 }}
               />
             </div>
+            {rank.nextTier && (
+              <div className="flex items-center justify-between text-[10px] text-[#55708F] dark:text-slate-400 pt-0.5">
+                <span>
+                  Próxima patente: <strong className="text-[#15345B] dark:text-slate-200">{rank.nextTier.emoji} {rank.nextTier.name}</strong>
+                </span>
+                <span className="font-heading font-bold text-[#1769D5] dark:text-sky-400">
+                  faltam {formatXP(rank.xpToNextTier)} XP
+                </span>
+              </div>
+            )}
           </div>
 
           {totalCardsAllDecks > 0 ? (
@@ -918,12 +939,28 @@ export function DashboardPage() {
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 relative z-10">
           {/* Avatar e Boas-vindas */}
           <div className="flex items-center gap-4 sm:gap-5">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-blue-50 dark:bg-slate-800 border border-blue-200/80 dark:border-blue-900 flex items-center justify-center text-4xl sm:text-5xl shadow-xs shrink-0">
+            <div
+              title={`${rank.tier.name} • Nível ${level}`}
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center text-4xl sm:text-5xl shadow-xs shrink-0 ${
+                user?.role === 'admin'
+                  ? 'bg-blue-50 dark:bg-slate-800 border border-blue-200/80 dark:border-blue-900'
+                  : `${rank.tier.avatarBorderClass} ${rank.tier.avatarBgClass}`
+              }`}
+            >
               {AVATARS[user?.avatar_id || 'avatar_1'] || '🦊'}
             </div>
             
             <div>
-              <div className="flex items-center gap-2 mb-1">
+              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setShowRanksModal(true)}
+                  title="Ver todas as patentes"
+                  className={`inline-flex items-center gap-1.5 text-xs font-heading font-extrabold px-2.5 py-0.5 rounded-full border shadow-2xs cursor-pointer hover:brightness-95 active:scale-95 transition-all ${rank.tier.badgeClass}`}
+                >
+                  <span>{rank.tier.emoji}</span>
+                  <span>{rank.tier.name}</span>
+                </button>
                 <span className="badge-level text-xs">
                   🛡️ Nível {level}
                 </span>
@@ -959,33 +996,56 @@ export function DashboardPage() {
             {/* XP */}
             <div className="badge-xp font-heading text-xs px-3 py-1.5">
               <Sparkles size={15} className="fill-amber-500" />
-              <span><span className="font-semibold">{liveXP}</span> XP</span>
+              <span><span className="font-semibold">{formatXP(liveXP)}</span> XP</span>
             </div>
 
             {/* Moedas */}
             <div className="bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-heading font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs text-xs">
               <span>🟡</span>
-              <span><span className="font-semibold">{liveCoins}</span> moedas</span>
+              <span><span className="font-semibold">{formatXP(liveCoins)}</span> moedas</span>
             </div>
           </div>
         </div>
 
-        {/* Barra de Progresso Físico de Nível */}
+        {/* Barra de Progresso Físico de Nível & Próxima Patente */}
         <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex justify-between items-center text-xs mb-2">
+          <div className="flex justify-between items-center text-xs mb-2 gap-2 flex-wrap">
             <span className="text-blue-600 dark:text-blue-400 font-heading font-medium">
-              Progresso do <span className="font-semibold">Nível {level}</span>
+              Progresso do <span className="font-semibold">Nível {level}</span> ({rank.tier.emoji} {rank.tier.name})
             </span>
             <span className="text-amber-600 dark:text-amber-400 font-heading font-medium">
-              Faltam <span className="font-semibold">{xpForNextLevel} XP</span> para o <span className="font-semibold">Nível {level + 1}</span> ⭐
+              Faltam <span className="font-semibold">{formatXP(xpForNextLevel)} XP</span> para o <span className="font-semibold">Nível {level + 1}</span> ⭐
             </span>
           </div>
 
           <div className="w-full h-3 bg-slate-100 dark:bg-slate-700 rounded-md overflow-hidden p-0.5 border border-slate-200 dark:border-slate-600">
             <div 
-              className="h-full bg-blue-500 rounded-sm transition-all duration-500"
-              style={{ width: `${Math.max(6, progressToNextLevel)}%` }}
+              className="h-full rounded-sm transition-all duration-500"
+              style={{
+                width: `${Math.max(6, progressToNextLevel)}%`,
+                background: rank.tier.progressGradient,
+              }}
             />
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mt-2 gap-2 flex-wrap">
+            {rank.nextTier ? (
+              <span>
+                Faltam <strong className="text-slate-700 dark:text-slate-200">{formatXP(rank.xpToNextTier)} XP</strong> para alcançar a patente{' '}
+                <strong className="text-slate-800 dark:text-white">{rank.nextTier.emoji} {rank.nextTier.name}</strong> ({rank.progressToNextTier}% concluído)
+              </span>
+            ) : (
+              <span className="font-semibold text-violet-700 dark:text-violet-300">
+                👑 Você está na patente máxima Lendário Aura!
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowRanksModal(true)}
+              className="font-heading font-bold text-[#1769D5] dark:text-sky-400 hover:underline cursor-pointer"
+            >
+              Ver todas as patentes →
+            </button>
           </div>
         </div>
       </section>
@@ -1692,6 +1752,13 @@ export function DashboardPage() {
           />
         </div>
       </Modal>
+
+      <RankTiersModal
+        open={showRanksModal}
+        onClose={() => setShowRanksModal(false)}
+        currentXp={liveXP}
+        isAdmin={user?.role === 'admin'}
+      />
 
       {toast && <Toast message={toast.message} type={toast.type} />}
     </div>

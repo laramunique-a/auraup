@@ -30,6 +30,7 @@ import {
   generateNextTurmaCode 
 } from '../lib/academicLevels'
 import { feedbackService, type FeedbackItem } from '../services/feedback.service'
+import { formatXP, getXpRankProgress } from '../lib/xpRanks'
 
 const AVATARS: Record<string, string> = {
   avatar_1: '🦊', avatar_2: '🐨', avatar_3: '🦁',
@@ -2454,16 +2455,30 @@ function saveLocalAdminLevels(levelsList: any[]) {
                           })()}
                         </td>
                         <td className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2 text-xs font-medium">
-                            <div className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
-                              <Sparkles size={12} className="fill-amber-500 text-amber-500" />
-                              <span className="font-semibold">{u.xp}</span>
-                            </div>
-                            <div className="flex items-center gap-0.5 text-amber-700 dark:text-amber-300">
-                              <Coins size={12} className="fill-amber-500 text-amber-500" />
-                              <span className="font-semibold">{u.coins}</span>
-                            </div>
-                          </div>
+                          {(() => {
+                            const studentRank = getXpRankProgress(u.xp || 0)
+                            return (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <div className="inline-flex items-center gap-2 text-xs font-medium">
+                                  <div className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400">
+                                    <Sparkles size={12} className="fill-amber-500 text-amber-500" />
+                                    <span className="font-semibold">{formatXP(u.xp || 0)}</span>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 text-amber-700 dark:text-amber-300">
+                                    <Coins size={12} className="fill-amber-500 text-amber-500" />
+                                    <span className="font-semibold">{formatXP(u.coins || 0)}</span>
+                                  </div>
+                                </div>
+                                <span
+                                  title={`${studentRank.tier.name} • Nível ${studentRank.level}`}
+                                  className={`inline-flex items-center gap-1 text-[10px] font-heading font-bold px-1.5 py-0.2 rounded-full border ${studentRank.tier.badgeClass}`}
+                                >
+                                  <span>{studentRank.tier.emoji}</span>
+                                  <span>{studentRank.tier.shortName} · Nv. {studentRank.level}</span>
+                                </span>
+                              </div>
+                            )
+                          })()}
                         </td>
                         <td className="py-2.5 px-3 sm:px-4 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1">
@@ -2628,16 +2643,28 @@ function saveLocalAdminLevels(levelsList: any[]) {
                       })()}
                     </div>
 
-                    {/* Linha Inferior: Saldo */}
-                    <div className="flex items-center justify-end text-xs pt-1 border-t border-slate-100/60 dark:border-slate-700/40">
+                    {/* Linha Inferior: Patente e Saldo */}
+                    <div className="flex items-center justify-between gap-2 text-xs pt-1 border-t border-slate-100/60 dark:border-slate-700/40">
+                      {(() => {
+                        const studentRank = getXpRankProgress(u.xp || 0)
+                        return (
+                          <span
+                            title={`${studentRank.tier.name} • Nível ${studentRank.level}`}
+                            className={`inline-flex items-center gap-1 text-[10px] font-heading font-bold px-2 py-0.5 rounded-full border ${studentRank.tier.badgeClass}`}
+                          >
+                            <span>{studentRank.tier.emoji}</span>
+                            <span>{studentRank.tier.shortName} · Nv. {studentRank.level}</span>
+                          </span>
+                        )
+                      })()}
                       <div className="inline-flex items-center gap-2.5 text-xs font-semibold">
                         <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
                           <Sparkles size={12} className="fill-amber-500 text-amber-500" />
-                          <span>{u.xp} XP</span>
+                          <span>{formatXP(u.xp || 0)} XP</span>
                         </div>
                         <div className="flex items-center gap-1 text-amber-700 dark:text-amber-300">
                           <Coins size={12} className="fill-amber-500 text-amber-500" />
-                          <span>{u.coins}</span>
+                          <span>{formatXP(u.coins || 0)}</span>
                         </div>
                       </div>
                     </div>

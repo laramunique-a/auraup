@@ -1,10 +1,12 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Trophy, Flame, Users, Globe, Crown, Medal, Sparkles, ShieldCheck, ChevronDown, ChevronUp } from 'lucide-react'
+import { Trophy, Flame, Users, Globe, Crown, Medal, Sparkles, ShieldCheck, ChevronDown, ChevronUp, Award } from 'lucide-react'
 import { PageHeader } from '../components/common/PageHeader'
+import { RankTiersModal } from '../components/common/RankTiersModal'
 import { useAuth } from '../contexts/AuthContext'
 import { useEconomy } from '../contexts/EconomyContext'
 import { supabase, isLocalMode } from '../services/storage'
 import { getAcademicLevel, getAcademicLevelTheme, OFFICIAL_ACADEMIC_LEVELS } from '../lib/academicLevels'
+import { formatXP, getXpRankProgress } from '../lib/xpRanks'
 
 const AVATARS: Record<string, string> = {
   avatar_1: '🦊', avatar_2: '🐨', avatar_3: '🦁',
@@ -55,24 +57,37 @@ interface GroupSection {
 
 // ─── Componente auxiliar: PodiumCard ─────────────────────────────────────────
 function PodiumCard({ entry, place }: { entry: RankEntry; place: 1 | 2 | 3 }) {
+  const rank = getXpRankProgress(entry.xp)
   const medal = place === 1 ? <Crown size={22} className="text-amber-500 fill-amber-400" /> : place === 2 ? '🥈' : '🥉'
   const border = place === 1
     ? 'border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/30 -translate-y-2 hover:-translate-y-3'
     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:-translate-y-1'
-  const avatarSize = place === 1 ? 'w-12 h-12 text-2xl border-2 border-amber-400' : 'w-11 h-11 text-xl border border-slate-200 dark:border-slate-600'
+  const avatarSize = place === 1 ? 'w-12 h-12 sm:w-14 sm:h-14 text-2xl sm:text-3xl' : 'w-11 h-11 sm:w-12 sm:h-12 text-xl sm:text-2xl'
   const xpStyle = place === 1
     ? 'text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700'
     : 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border-blue-200/60'
 
   return (
-    <div className={`card-3d p-3.5 sm:p-5 flex flex-col items-center text-center rounded-xl border shadow-xs transition-transform ${border}`}>
-      <div className="text-2xl mb-1">{medal}</div>
-      <div className={`${avatarSize} rounded-lg bg-slate-50 dark:bg-slate-700 flex items-center justify-center mb-2 shadow-xs`}>
+    <div className={`card-3d p-3 sm:p-5 flex flex-col items-center text-center rounded-xl border shadow-xs transition-transform ${border}`}>
+      <div className="text-2xl mb-1.5">{medal}</div>
+      <div
+        title={`${rank.tier.name} • Nível ${rank.level}`}
+        className={`${avatarSize} rounded-xl flex items-center justify-center mb-2 shadow-xs ${rank.tier.avatarBorderClass} ${rank.tier.avatarBgClass}`}
+      >
         {entry.avatar}
       </div>
-      <h3 className="font-heading font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate w-full">{entry.name}</h3>
-      <span className={`font-heading font-semibold text-[11px] sm:text-xs mt-1 px-2 py-0.5 rounded-md border ${xpStyle}`}>
-        <span className="font-bold">{entry.xp}</span> XP
+      <h3 className="font-heading font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate w-full">
+        {entry.name}
+      </h3>
+      <span
+        title={`${rank.tier.name} • Nível ${rank.level}`}
+        className={`inline-flex items-center gap-1 text-[10px] font-heading font-extrabold px-2 py-0.5 rounded-full border mt-1 max-w-full ${rank.tier.badgeClass}`}
+      >
+        <span>{rank.tier.emoji}</span>
+        <span className="truncate">{rank.tier.shortName}</span>
+      </span>
+      <span className={`font-heading font-semibold text-[11px] sm:text-xs mt-1.5 px-2 py-0.5 rounded-md border ${xpStyle}`}>
+        <span className="font-bold">{formatXP(entry.xp)}</span> XP
       </span>
     </div>
   )
@@ -81,6 +96,7 @@ function PodiumCard({ entry, place }: { entry: RankEntry; place: 1 | 2 | 3 }) {
 // ─── Componente auxiliar: LeaderboardRow ─────────────────────────────────────
 function LeaderboardRow({ item }: { item: RankEntry }) {
   const theme = item.academicLevel ? getAcademicLevelTheme(item.academicLevel) : null
+  const rank = getXpRankProgress(item.xp)
 
   return (
     <div
@@ -95,13 +111,23 @@ function LeaderboardRow({ item }: { item: RankEntry }) {
           #{item.posicao}
         </span>
 
-        <div className="w-8 h-8 rounded-lg bg-slate-50 dark:bg-slate-700 flex items-center justify-center text-base shrink-0 border border-slate-200 dark:border-slate-600 shadow-xs">
+        <div
+          title={`${rank.tier.name} • Nível ${rank.level}`}
+          className={`w-9 h-9 rounded-xl flex items-center justify-center text-base sm:text-lg shrink-0 shadow-xs ${rank.tier.avatarBorderClass} ${rank.tier.avatarBgClass}`}
+        >
           {item.avatar}
         </div>
 
         <div className="min-w-0">
-          <h4 className="font-heading font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-            <span className="truncate">{item.name}</span>
+          <h4 className="font-heading font-semibold text-xs sm:text-sm text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+            <span className="truncate max-w-[130px] sm:max-w-[220px]">{item.name}</span>
+            <span
+              title={`${rank.tier.name} • Nível ${rank.level}`}
+              className={`inline-flex items-center gap-1 text-[10px] font-heading font-extrabold px-1.5 sm:px-2 py-0.5 rounded-full border shrink-0 ${rank.tier.badgeClass}`}
+            >
+              <span>{rank.tier.emoji}</span>
+              <span>{rank.tier.shortName}</span>
+            </span>
             {item.isCurrentUser && (
               <span className="text-[10px] font-heading font-bold px-1.5 py-0.5 rounded bg-blue-600 text-white shrink-0">Você</span>
             )}
@@ -110,6 +136,7 @@ function LeaderboardRow({ item }: { item: RankEntry }) {
             <span className="flex items-center gap-1">
               <Flame size={12} className="text-amber-500 fill-amber-500" /> <span className="text-slate-700 dark:text-slate-300 font-semibold">{item.streak}d</span> ofensiva
             </span>
+            <span className="text-slate-400 dark:text-slate-500 font-semibold">• Nv. {rank.level}</span>
             {item.levelName && (
               <span className="hidden sm:inline-block text-slate-400">• {item.levelName}</span>
             )}
@@ -124,7 +151,7 @@ function LeaderboardRow({ item }: { item: RankEntry }) {
 
       <div className="text-right shrink-0 pl-2">
         <span className="text-xs sm:text-sm font-heading font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-1 bg-blue-50 dark:bg-blue-950/60 px-2 sm:px-2.5 py-1 rounded-md border border-blue-200/60 dark:border-blue-800">
-          <Sparkles size={13} className="text-amber-500 fill-amber-500 shrink-0" /> <span className="font-bold">{item.xp}</span> XP
+          <Sparkles size={13} className="text-amber-500 fill-amber-500 shrink-0" /> <span className="font-bold">{formatXP(item.xp)}</span> XP
         </span>
       </div>
     </div>
@@ -202,6 +229,7 @@ function AccordionGroupSection({ group, defaultOpen = false }: { group: GroupSec
 export function RankingPage() {
   const [tab, setTab] = useState<'global' | 'level' | 'class'>('global')
   const [liveStudents, setLiveStudents] = useState<any[]>([])
+  const [showRanksModal, setShowRanksModal] = useState(false)
   const { user } = useAuth()
   const { xp: userXp, streak: userStreak } = useEconomy()
   const isAdmin = user?.role === 'admin'
@@ -452,45 +480,56 @@ export function RankingPage() {
           )
         }
         actions={
-          <div className="w-full sm:w-auto bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80 grid grid-cols-3 gap-1 shadow-2xs">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
-              onClick={() => setTab('global')}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-3.5 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
-                tab === 'global'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
-              }`}
+              onClick={() => setShowRanksModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-heading font-bold bg-[#F2F8FF] dark:bg-slate-800 text-[#1769D5] dark:text-sky-300 border border-[#55A8FF]/40 dark:border-slate-700 hover:bg-[#E7F2FF] dark:hover:bg-slate-700 transition-all cursor-pointer shadow-2xs shrink-0 active:scale-95"
             >
-              <Globe size={14} className="shrink-0" />
-              <span className="truncate">Global</span>
+              <Award size={15} className="text-[#FF9800] shrink-0" />
+              <span>Ver patentes</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setTab('level')}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-3.5 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
-                tab === 'level'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
-              }`}
-            >
-              <Medal size={14} className="shrink-0" />
-              <span className="truncate">{isAdmin ? 'Nível' : 'Meu Nível'}</span>
-            </button>
+            <div className="w-full sm:w-auto bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80 grid grid-cols-3 gap-1 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setTab('global')}
+                className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-3.5 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
+                  tab === 'global'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
+                }`}
+              >
+                <Globe size={14} className="shrink-0" />
+                <span className="truncate">Global</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setTab('class')}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-3.5 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
-                tab === 'class'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
-              }`}
-            >
-              <Users size={14} className="shrink-0" />
-              <span className="truncate">{isAdmin ? 'Turma' : 'Minha Turma'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setTab('level')}
+                className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-3.5 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
+                  tab === 'level'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
+                }`}
+              >
+                <Medal size={14} className="shrink-0" />
+                <span className="truncate">{isAdmin ? 'Nível' : 'Meu Nível'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('class')}
+                className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-3.5 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
+                  tab === 'class'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
+                }`}
+              >
+                <Users size={14} className="shrink-0" />
+                <span className="truncate">{isAdmin ? 'Turma' : 'Minha Turma'}</span>
+              </button>
+            </div>
           </div>
         }
       />
@@ -673,6 +712,13 @@ export function RankingPage() {
           )}
         </>
       )}
+
+      <RankTiersModal
+        open={showRanksModal}
+        onClose={() => setShowRanksModal(false)}
+        currentXp={userXp}
+        isAdmin={isAdmin}
+      />
     </div>
   )
 }

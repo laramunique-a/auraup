@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
+import { useEconomy } from '../contexts/EconomyContext'
 import { Button } from '../components/ui/Button'
 import { Toast, useToast } from '../components/ui/Toast'
 import { PageHeader } from '../components/common/PageHeader'
+import { RankTiersModal } from '../components/common/RankTiersModal'
+import { formatXP } from '../lib/xpRanks'
 import { 
   Save, Sparkles, Fingerprint, Lock, KeyRound, 
-  Eye, EyeOff, ShieldCheck, AlertCircle 
+  Eye, EyeOff, ShieldCheck, AlertCircle, Award, Trophy 
 } from 'lucide-react'
 
 const AVATARS = [
@@ -19,7 +22,9 @@ const AVATARS = [
 
 export function ProfilePage() {
   const { user, updateUser, changePassword } = useAuth()
+  const { xp, level, xpForNextLevel, progressToNextLevel, rank } = useEconomy()
   const { toast, show } = useToast()
+  const [showRanksModal, setShowRanksModal] = useState(false)
   
   // Perfil
   const [nickname, setNickname] = useState(user?.nickname || user?.name || '')
@@ -97,6 +102,95 @@ export function ProfilePage() {
         title={<>Meu <span className="text-blue-600 dark:text-blue-400">Perfil</span></>}
         subtitle="Personalize seu avatar, apelido e gerencie a segurança de acesso."
       />
+
+      {/* 0. SEÇÃO: Patente & Progresso de XP */}
+      <section className={`card-3d p-5 sm:p-6 rounded-2xl border space-y-4 ${rank.tier.cardAccentClass}`}>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className={`w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shadow-xs shrink-0 ${rank.tier.avatarBorderClass} ${rank.tier.avatarBgClass}`}
+            >
+              {AVATARS.find(a => a.id === selectedAvatar)?.emoji || '🦊'}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`inline-flex items-center gap-1 text-xs font-heading font-extrabold px-2.5 py-0.5 rounded-full border ${rank.tier.badgeClass}`}>
+                  <span>{rank.tier.emoji}</span>
+                  <span>{rank.tier.name}</span>
+                </span>
+                <span className="text-xs font-heading font-bold text-[#15345B] dark:text-slate-200">
+                  Nível {level}
+                </span>
+              </div>
+              <p className="text-xs text-[#55708F] dark:text-slate-400 mt-1">
+                {rank.tier.description}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-xs font-heading font-extrabold px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-800 text-[#1769D5] dark:text-sky-300 border border-[#55A8FF]/40 dark:border-slate-700 shadow-2xs">
+              <Sparkles size={13} className="text-[#FF9800] fill-[#FF9800]" />
+              {formatXP(xp)} XP
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowRanksModal(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-heading font-bold px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 text-[#15345B] dark:text-white border border-slate-200 dark:border-slate-700 hover:border-[#1769D5] transition-all cursor-pointer shadow-2xs active:scale-95"
+            >
+              <Award size={14} className="text-[#FF9800]" />
+              <span>Ver patentes</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Progresso do Nível Atual */}
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-center justify-between text-xs font-semibold text-[#55708F] dark:text-slate-300">
+            <span>Progresso do Nível {level}</span>
+            <span className="font-heading font-bold text-[#FF9800]">
+              Faltam {formatXP(xpForNextLevel)} XP para o Nível {level + 1}
+            </span>
+          </div>
+          <div className="w-full h-2.5 bg-white/80 dark:bg-slate-700/80 rounded-full overflow-hidden p-0.5 border border-slate-200/80 dark:border-slate-600">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.max(5, progressToNextLevel)}%`,
+                background: rank.tier.progressGradient,
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Progresso para a Próxima Patente */}
+        {rank.nextTier ? (
+          <div className="space-y-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+            <div className="flex items-center justify-between text-xs font-semibold text-[#55708F] dark:text-slate-300 gap-2 flex-wrap">
+              <span>
+                Próxima patente: <strong className="text-[#15345B] dark:text-white">{rank.nextTier.emoji} {rank.nextTier.name}</strong>
+              </span>
+              <span className="font-heading font-bold text-[#1769D5] dark:text-sky-400">
+                Faltam {formatXP(rank.xpToNextTier)} XP ({rank.progressToNextTier}%)
+              </span>
+            </div>
+            <div className="w-full h-2 bg-white/80 dark:bg-slate-700/80 rounded-full overflow-hidden border border-slate-200/80 dark:border-slate-600">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${Math.max(4, rank.progressToNextTier)}%`,
+                  background: rank.tier.progressGradient,
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="pt-2 border-t border-violet-200/60 dark:border-violet-800/60 flex items-center gap-2 text-xs font-semibold text-violet-700 dark:text-violet-300">
+            <Trophy size={15} className="text-amber-500 shrink-0" />
+            <span>Você alcançou a patente máxima Lendário Aura! Continue evoluindo seus níveis.</span>
+          </div>
+        )}
+      </section>
 
       {/* 1. SEÇÃO: Identidade de Estudo */}
       <section className="card-3d p-6 sm:p-7 flex flex-col gap-5 rounded-2xl">
@@ -254,6 +348,13 @@ export function ProfilePage() {
           </Button>
         </form>
       </section>
+
+      <RankTiersModal
+        open={showRanksModal}
+        onClose={() => setShowRanksModal(false)}
+        currentXp={xp}
+        isAdmin={user?.role === 'admin'}
+      />
     </div>
   )
 }
