@@ -149,6 +149,8 @@ export function selectSmartCardIds(
 export interface DailyMissionStatus {
   completeDone: boolean
   mixedDone: boolean
+  completedMode: 'mission-complete' | 'mission-mixed' | null
+  anyDone: boolean
 }
 
 function getStorageKey(userId: string): string {
@@ -156,17 +158,23 @@ function getStorageKey(userId: string): string {
 }
 
 export function getDailyMissionStatus(userId?: string): DailyMissionStatus {
-  if (!userId) return { completeDone: false, mixedDone: false }
+  if (!userId) return { completeDone: false, mixedDone: false, completedMode: null, anyDone: false }
   try {
     const raw = localStorage.getItem(getStorageKey(userId))
-    if (!raw) return { completeDone: false, mixedDone: false }
+    if (!raw) return { completeDone: false, mixedDone: false, completedMode: null, anyDone: false }
     const parsed = JSON.parse(raw)
+    const completeDone = Boolean(parsed.completeDone)
+    const mixedDone = Boolean(parsed.mixedDone)
+    const completedMode: 'mission-complete' | 'mission-mixed' | null =
+      parsed.completedMode || (completeDone ? 'mission-complete' : mixedDone ? 'mission-mixed' : null)
     return {
-      completeDone: Boolean(parsed.completeDone),
-      mixedDone: Boolean(parsed.mixedDone),
+      completeDone,
+      mixedDone,
+      completedMode,
+      anyDone: completeDone || mixedDone,
     }
   } catch {
-    return { completeDone: false, mixedDone: false }
+    return { completeDone: false, mixedDone: false, completedMode: null, anyDone: false }
   }
 }
 
@@ -175,9 +183,13 @@ export function markDailyMissionCompleted(
   mode: 'mission-complete' | 'mission-mixed'
 ): DailyMissionStatus {
   const current = getDailyMissionStatus(userId)
+  const completeDone = current.completeDone || mode === 'mission-complete'
+  const mixedDone = current.mixedDone || mode === 'mission-mixed'
   const next: DailyMissionStatus = {
-    completeDone: current.completeDone || mode === 'mission-complete',
-    mixedDone: current.mixedDone || mode === 'mission-mixed',
+    completeDone,
+    mixedDone,
+    completedMode: current.completedMode || mode,
+    anyDone: true,
   }
   try {
     localStorage.setItem(getStorageKey(userId), JSON.stringify(next))

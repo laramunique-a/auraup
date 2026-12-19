@@ -105,9 +105,10 @@ export function StudyPage() {
   const [lastCheckpointCount, setLastCheckpointCount] = useState(0)
   const [exitMissionConfirmOpen, setExitMissionConfirmOpen] = useState(false)
   const [missionAlreadyClaimedToday, setMissionAlreadyClaimedToday] = useState(false)
+  const [missionBlockedOnEntry, setMissionBlockedOnEntry] = useState(false)
   const missionRewardGrantedRef = useRef(false)
 
-  // Checa se a missão já foi concluída hoje ao entrar na sessão
+  // Checa se QUALQUER missão principal já foi concluída hoje ao entrar na sessão (exclusivas entre si)
   useEffect(() => {
     missionRewardGrantedRef.current = false
     setSessionXP(0)
@@ -118,11 +119,11 @@ export function StudyPage() {
 
     if (user?.id && missionMode) {
       const status = getDailyMissionStatus(user.id)
-      const alreadyDone =
-        mode === 'mission-complete' ? status.completeDone : status.mixedDone
-      setMissionAlreadyClaimedToday(alreadyDone)
+      setMissionAlreadyClaimedToday(status.anyDone)
+      setMissionBlockedOnEntry(status.anyDone)
     } else {
       setMissionAlreadyClaimedToday(false)
+      setMissionBlockedOnEntry(false)
     }
   }, [user?.id, mode, missionMode])
 
@@ -158,10 +159,8 @@ export function StudyPage() {
       ) {
         missionRewardGrantedRef.current = true
         const currentStatus = getDailyMissionStatus(user.id)
-        const alreadyDone =
-          mode === 'mission-complete' ? currentStatus.completeDone : currentStatus.mixedDone
 
-        if (!alreadyDone) {
+        if (!currentStatus.anyDone) {
           setSessionXP(missionReward.xp)
           setSessionCoins(missionReward.coins)
           addEconomyReward(missionReward.xp, missionReward.coins)
@@ -293,6 +292,41 @@ export function StudyPage() {
               classes:
                 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300/60 dark:border-emerald-800',
             }
+
+  if (missionMode && missionBlockedOnEntry) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-aura-bg p-4">
+        <div className="card-3d p-6 sm:p-8 max-w-md w-full text-center space-y-4">
+          <div
+            className="w-16 h-16 mx-auto rounded-2xl text-white flex items-center justify-center text-3xl shadow-[0_4px_0_#1e8f52]"
+            style={{ background: 'linear-gradient(135deg, #32C875 0%, #22A85E 100%)' }}
+          >
+            🏆
+          </div>
+          <div>
+            <span className="inline-block px-3 py-1 rounded-full text-[11px] font-heading font-extrabold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 mb-2">
+              Missão Diária Já Cumprida
+            </span>
+            <h2 className="text-xl sm:text-2xl font-heading font-extrabold text-[#15345B] dark:text-white">
+              Você já concluiu sua missão de hoje!
+            </h2>
+            <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1.5 leading-relaxed">
+              É possível realizar apenas <strong>1 missão principal por dia</strong> (Completa ou Express).
+              Amanhã ambas estarão disponíveis novamente! Enquanto isso, você pode continuar pontuando na <strong>Revisão Total</strong> ou no <strong>Modo Livre</strong>.
+            </p>
+          </div>
+          <div className="space-y-2.5 pt-2">
+            <Button variant="orange" size="md" fullWidth onClick={() => navigate('/study/all')}>
+              <Flame size={16} /> Ir para Revisão Total (+5 XP/card)
+            </Button>
+            <Button variant="secondary" size="md" fullWidth onClick={() => navigate('/')}>
+              <Home size={16} /> Voltar ao Início
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (loading) {
     return (
