@@ -96,8 +96,12 @@ export function FlashCard({ card, onRating }: FlashCardProps) {
             <div className="flex-1 flex flex-col items-center justify-center gap-2.5 sm:gap-3.5 w-full text-center py-2 min-h-0">
               {card.front_image && (
                 <img 
+                  key={`front-${card.id}`}
                   src={card.front_image} 
                   alt="Ilustração frente"
+                  loading="eager"
+                  decoding="sync"
+                  fetchPriority="high"
                   className="max-w-full max-h-28 sm:max-h-36 md:max-h-40 object-contain rounded-xl shadow-xs border border-slate-200 dark:border-slate-700 shrink-0" 
                 />
               )}
@@ -140,8 +144,12 @@ export function FlashCard({ card, onRating }: FlashCardProps) {
             <div className="flex-1 flex flex-col items-center justify-center gap-2.5 sm:gap-3.5 w-full text-center py-2 min-h-0">
               {card.back_image && (
                 <img 
+                  key={`back-${card.id}`}
                   src={card.back_image} 
                   alt="Ilustração verso"
+                  loading="eager"
+                  decoding="sync"
+                  fetchPriority="high"
                   className="max-w-full max-h-28 sm:max-h-36 md:max-h-40 object-contain rounded-xl shadow-xs border border-slate-200 dark:border-slate-700 shrink-0" 
                 />
               )}

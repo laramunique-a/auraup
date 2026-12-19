@@ -4,6 +4,45 @@ import { cardService } from '../services/card.service'
 import { reviewService } from '../services/review.service'
 import { useAuth } from '../contexts/AuthContext'
 
+// Cache em memória de imagens pré-carregadas e decodificadas para troca instantânea (0ms)
+const preloadedImageCache = new Map<string, HTMLImageElement>()
+const MAX_PRELOAD_CACHE = 80
+
+function preloadImageUrl(url?: string | null): Promise<void> {
+  if (!url || !url.startsWith('http')) return Promise.resolve()
+  if (preloadedImageCache.has(url)) return Promise.resolve()
+
+  return new Promise(resolve => {
+    const img = new Image()
+    img.decoding = 'async'
+    const done = () => {
+      if (preloadedImageCache.size >= MAX_PRELOAD_CACHE) {
+        const firstKey = preloadedImageCache.keys().next().value
+        if (firstKey) preloadedImageCache.delete(firstKey)
+      }
+      preloadedImageCache.set(url, img)
+      resolve()
+    }
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(done).catch(done)
+      } else {
+        done()
+      }
+    }
+    img.onerror = () => resolve()
+    img.src = url
+  })
+}
+
+function preloadQueueWindow(cards: StudyCard[], windowSize = 8) {
+  const slice = cards.slice(0, windowSize)
+  for (const card of slice) {
+    if (card.front_image) void preloadImageUrl(card.front_image)
+    if (card.back_image) void preloadImageUrl(card.back_image)
+  }
+}
+
 export function useStudySession(deckId: string) {
   const { user } = useAuth()
   const [queue, setQueue] = useState<StudyCard[]>([])
@@ -88,6 +127,18 @@ export function useStudySession(deckId: string) {
         setEndTime(null)
         setRatingCounts({ 0: 0, 1: 0, 2: 0, 3: 0 })
 
+        // Pré-carrega imediatamente a foto do 1º card (até 400ms max) e os próximos 8 cards em paralelo
+        if (finalQueue.length > 0) {
+          preloadQueueWindow(finalQueue, 8)
+          const firstImg = finalQueue[0].front_image
+          if (firstImg && firstImg.startsWith('http')) {
+            await Promise.race([
+              preloadImageUrl(firstImg),
+              new Promise(r => setTimeout(r, 400)),
+            ])
+          }
+        }
+
         if (finalQueue.length === 0) {
           setSessionDone(true)
           setEndTime(Date.now())
@@ -98,6 +149,13 @@ export function useStudySession(deckId: string) {
     }
     loadSession()
   }, [deckId, user])
+
+  // Mantém sempre os próximos 8 cards da fila pré-carregados conforme o aluno avança
+  useEffect(() => {
+    if (queue.length > 0) {
+      preloadQueueWindow(queue, 8)
+    }
+  }, [queue])
 
   async function submitRating(rating: Rating) {
     if (!user || !current) return
