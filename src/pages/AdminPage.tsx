@@ -113,6 +113,39 @@ function getScheduleSortMinutes(time?: string | null): number {
   return parseInt(match[1], 10) * 60 + parseInt(match[2], 10)
 }
 
+function formatLastLogin(iso?: string | null): {
+  label: string
+  dateText: string
+  tone: 'green' | 'blue' | 'neutral' | 'amber' | 'muted'
+} {
+  if (!iso) {
+    return { label: 'Nunca acessou', dateText: '', tone: 'muted' }
+  }
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) {
+    return { label: 'Nunca acessou', dateText: '', tone: 'muted' }
+  }
+
+  const now = new Date()
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const diffDays = Math.round((todayStart - targetStart) / (1000 * 60 * 60 * 24))
+
+  const dateText = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const timeText = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+  if (diffDays <= 0) {
+    return { label: 'Hoje', dateText: `${dateText} · ${timeText}`, tone: 'green' }
+  }
+  if (diffDays === 1) {
+    return { label: 'Ontem', dateText, tone: 'blue' }
+  }
+  if (diffDays < 7) {
+    return { label: `Há ${diffDays} dias`, dateText, tone: 'neutral' }
+  }
+  return { label: dateText, dateText: `Há ${diffDays} dias`, tone: 'amber' }
+}
+
 export function AdminPage() {
   const { toast, show } = useToast()
   const { speak } = useSpeech()
@@ -2315,6 +2348,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
                     <th className="py-2.5 px-3 sm:px-4">Aluno</th>
                     <th className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">Turma</th>
                     <th className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">Professor</th>
+                    <th className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">Último Login</th>
                     <th className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">Saldo</th>
                     <th className="py-2.5 px-3 sm:px-4 text-right whitespace-nowrap">Ações</th>
                   </tr>
@@ -2322,13 +2356,13 @@ function saveLocalAdminLevels(levelsList: any[]) {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs sm:text-sm">
                   {allStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
                         Nenhum aluno cadastrado ainda.
                       </td>
                     </tr>
                   ) : filteredStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
                         <div className="space-y-2">
                           <p className="text-sm font-medium">Nenhum aluno encontrado com os filtros selecionados.</p>
                           <button
@@ -2389,6 +2423,35 @@ function saveLocalAdminLevels(levelsList: any[]) {
                               <Pencil size={11} className="opacity-70" />
                             </button>
                           )}
+                        </td>
+                        <td className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">
+                          {(() => {
+                            const info = formatLastLogin(u.last_login_at)
+                            const pillClasses =
+                              info.tone === 'green'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800'
+                                : info.tone === 'blue'
+                                  ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200/80 dark:border-blue-800'
+                                  : info.tone === 'amber'
+                                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800'
+                                    : info.tone === 'neutral'
+                                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
+                                      : 'bg-slate-50 dark:bg-slate-900/50 text-slate-400 dark:text-slate-500 border-slate-200/60 dark:border-slate-800'
+                            return (
+                              <div className="inline-flex flex-col items-center">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-heading font-semibold border ${pillClasses}`}
+                                  title={info.dateText || 'Sem registro de acesso'}
+                                >
+                                  <Clock size={11} className="shrink-0 opacity-80" />
+                                  {info.label}
+                                </span>
+                                {info.dateText && (
+                                  <span className="text-[10px] text-slate-400 mt-0.5">{info.dateText}</span>
+                                )}
+                              </div>
+                            )
+                          })()}
                         </td>
                         <td className="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-2 text-xs font-medium">
@@ -2550,6 +2613,19 @@ function saveLocalAdminLevels(levelsList: any[]) {
                           A definir <Pencil size={10} className="opacity-70" />
                         </button>
                       )}
+                    </div>
+
+                    {/* Linha Inferior: Último Login e Saldo */}
+                    <div className="flex items-center justify-between gap-2 text-xs pt-1">
+                      {(() => {
+                        const info = formatLastLogin(u.last_login_at)
+                        return (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                            <Clock size={11} className="text-slate-400 shrink-0" />
+                            Último login: <strong className="text-slate-700 dark:text-slate-200">{info.label}</strong>
+                          </span>
+                        )
+                      })()}
                     </div>
 
                     {/* Linha Inferior: Saldo */}

@@ -152,6 +152,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const lastSyncedStreakRef = useRef<string>('')
+  const lastLoginSyncedUserRef = useRef<string>('')
 
   // Ao abrir o app, registra automaticamente o dia de acesso
   useEffect(() => {
@@ -178,6 +179,11 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
             lastSyncedStreakRef.current = syncKey
             profileService.syncStreak(userObj.id, streak)
           }
+        }
+
+        if (userObj.id && lastLoginSyncedUserRef.current !== userObj.id) {
+          lastLoginSyncedUserRef.current = userObj.id
+          profileService.recordLastLogin(userObj.id)
         }
       }
     } catch (err) {

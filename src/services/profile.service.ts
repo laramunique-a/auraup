@@ -58,6 +58,19 @@ export const profileService = {
     }
   },
 
+  async recordLastLogin(userId: string) {
+    if (isLocalMode || !supabase || !userId) return true
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ last_login_at: new Date().toISOString() })
+        .eq('id', userId)
+      return !error
+    } catch {
+      return false
+    }
+  },
+
   async syncStreak(userId: string, streak: number) {
     if (isLocalMode || !supabase || !userId) return true
 
