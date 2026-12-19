@@ -12,7 +12,8 @@ import {
   ShieldCheck, BookOpen, Eye, EyeOff, Volume2, Image as ImageIcon, 
   Link as LinkIcon, X, Info, ArrowLeft, ArrowRight, Check, LayoutGrid, List,
   ChevronDown, KeyRound, GraduationCap, FileUp, Award, MessageSquareText,
-  Folder, FolderOpen, Globe, Layers, Search, ArrowUpDown, AlertTriangle
+  Folder, FolderOpen, Globe, Layers, Search, ArrowUpDown, AlertTriangle,
+  Calendar, Clock
 } from 'lucide-react'
 import type { User } from '../types'
 import { officialDeckService, type OfficialDeck, type OfficialCard } from '../services/officialDeck.service'
@@ -71,11 +72,52 @@ function normalizeSearchText(text?: string | null): string {
     .trim()
 }
 
+const WEEK_DAYS = [
+  { key: 'seg', short: 'Seg', full: 'Segunda-feira' },
+  { key: 'ter', short: 'Ter', full: 'Terça-feira' },
+  { key: 'qua', short: 'Qua', full: 'Quarta-feira' },
+  { key: 'qui', short: 'Qui', full: 'Quinta-feira' },
+  { key: 'sex', short: 'Sex', full: 'Sexta-feira' },
+  { key: 'sab', short: 'Sáb', full: 'Sábado' },
+  { key: 'dom', short: 'Dom', full: 'Domingo' },
+] as const
+
+function formatScheduleDays(days?: string[] | null): string {
+  if (!Array.isArray(days) || days.length === 0) return ''
+  const ordered = WEEK_DAYS.filter(d => days.includes(d.key)).map(d => d.short)
+  return ordered.join(', ')
+}
+
+function splitScheduleTime(time?: string | null): { start: string; end: string } {
+  if (!time) return { start: '', end: '' }
+  const parts = time.split('-').map(p => p.trim())
+  return {
+    start: parts[0] || '',
+    end: parts[1] || '',
+  }
+}
+
+function buildScheduleTime(start: string, end: string): string | null {
+  const s = start.trim()
+  const e = end.trim()
+  if (s && e) return `${s} - ${e}`
+  if (s) return s
+  if (e) return e
+  return null
+}
+
+function getScheduleSortMinutes(time?: string | null): number {
+  if (!time) return 24 * 60 + 1
+  const match = time.match(/(\d{1,2}):(\d{2})/)
+  if (!match) return 24 * 60
+  return parseInt(match[1], 10) * 60 + parseInt(match[2], 10)
+}
+
 export function AdminPage() {
   const { toast, show } = useToast()
   const { speak } = useSpeech()
   const [users, setUsers] = useState<User[]>([])
-  const [activeTab, setActiveTab] = useState<'users' | 'levels' | 'decks' | 'words' | 'feedbacks'>('users')
+  const [activeTab, setActiveTab] = useState<'users' | 'levels' | 'schedule' | 'decks' | 'words' | 'feedbacks'>('users')
   const [activeModal, setActiveModal] = useState<'addUser' | 'editUser' | 'deleteUser' | 'addLevel' | 'editLevel' | 'editBalance' | 'viewLeagueUsers' | 'officialDeck' | 'importOfficialDeck' | 'wordOfTheDay' | 'addAcademicLevel' | null>(null)
   
   // Feedbacks e Chamados de Suporte
@@ -860,6 +902,12 @@ function saveLocalAdminLevels(levelsList: any[]) {
   const [newLevelColor, setNewLevelColor] = useState('#2563EB')
   const [newLevelAcademicLevel, setNewLevelAcademicLevel] = useState<string>(OFFICIAL_ACADEMIC_LEVELS[0].label)
   const [newLevelTeacherName, setNewLevelTeacherName] = useState<string>('')
+  const [newLevelScheduleDays, setNewLevelScheduleDays] = useState<string[]>([])
+  const [newLevelStartTime, setNewLevelStartTime] = useState<string>('')
+  const [newLevelEndTime, setNewLevelEndTime] = useState<string>('')
+  const [expandedAcademicLevels, setExpandedAcademicLevels] = useState<Record<string, boolean>>({})
+  const [scheduleTeacherFilter, setScheduleTeacherFilter] = useState<string>('all')
+  const [scheduleAcademicFilter, setScheduleAcademicFilter] = useState<string>('all')
   const [availableAcademicLevels, setAvailableAcademicLevels] = useState<string[]>(() => OFFICIAL_ACADEMIC_LEVELS.map(l => l.label))
   const [newAcademicLevelInput, setNewAcademicLevelInput] = useState('')
 
@@ -891,7 +939,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
 
   const LS_TURMAS_META = 'auraup_turmas_metadata'
 
-  function getTurmasLocalMeta(): Record<string, { code?: string; academic_level?: string; color?: string; teacher_name?: string | null }> {
+  function getTurmasLocalMeta(): Record<string, { code?: string; academic_level?: string; color?: string; teacher_name?: string | null; schedule_days?: string[]; schedule_time?: string | null }> {
     try {
       const raw = localStorage.getItem(LS_TURMAS_META)
       return raw ? JSON.parse(raw) : {}
@@ -900,12 +948,55 @@ function saveLocalAdminLevels(levelsList: any[]) {
     }
   }
 
-  function saveTurmaLocalMeta(id: string, meta: { code?: string; academic_level?: string; color?: string; teacher_name?: string | null }) {
+  function saveTurmaLocalMeta(
+    id: string,
+    meta: {
+      code?: string
+      academic_level?: string
+      color?: string
+      teacher_name?: string | null
+      schedule_days?: string[]
+      schedule_time?: string | null
+    }
+  ) {
     try {
       const all = getTurmasLocalMeta()
       all[id] = { ...all[id], ...meta }
       localStorage.setItem(LS_TURMAS_META, JSON.stringify(all))
     } catch { /* ignore */ }
+  }
+
+  function openCreateTurmaForLevel(acadLevelLabel?: string) {
+    setEditingLevel(null)
+    const targetLabel = acadLevelLabel || OFFICIAL_ACADEMIC_LEVELS[0].label
+    const cfg = getAcademicLevelConfig(targetLabel)
+    const nextCode = generateNextTurmaCode(cfg.prefix, levels)
+    setNewLevelName('')
+    setNewLevelCode(nextCode)
+    setNewLevelXP(0)
+    setNewLevelColor(cfg.color)
+    setNewLevelAcademicLevel(targetLabel)
+    setNewLevelTeacherName('')
+    setNewLevelScheduleDays([])
+    setNewLevelStartTime('')
+    setNewLevelEndTime('')
+    setActiveModal('addLevel')
+  }
+
+  function openEditTurmaModal(lvl: any) {
+    setEditingLevel(lvl)
+    const cfg = getAcademicLevelConfig(lvl)
+    setNewLevelName(lvl.name)
+    setNewLevelCode(lvl.code || generateNextTurmaCode(cfg.prefix, levels.filter(l => l.id !== lvl.id)))
+    setNewLevelXP(lvl.min_xp)
+    setNewLevelColor(lvl.color || cfg.color)
+    setNewLevelAcademicLevel(lvl.academic_level || cfg.label)
+    setNewLevelTeacherName(lvl.teacher_name || '')
+    setNewLevelScheduleDays(Array.isArray(lvl.schedule_days) ? lvl.schedule_days : [])
+    const { start, end } = splitScheduleTime(lvl.schedule_time)
+    setNewLevelStartTime(start)
+    setNewLevelEndTime(end)
+    setActiveModal('editLevel')
   }
 
   async function loadLevels() {
@@ -917,11 +1008,17 @@ function saveLocalAdminLevels(levelsList: any[]) {
         const cfg = getAcademicLevelConfig(l)
         const countBefore = local.slice(0, idx).filter((x: any) => getAcademicLevelConfig(x).prefix === cfg.prefix).length
         const teacher = (l.teacher_name !== undefined && l.teacher_name !== null) ? l.teacher_name : (meta.teacher_name || null)
+        const scheduleDays = Array.isArray(l.schedule_days) && l.schedule_days.length > 0
+          ? l.schedule_days
+          : (Array.isArray(meta.schedule_days) ? meta.schedule_days : [])
+        const scheduleTime = l.schedule_time || meta.schedule_time || null
         return { 
           ...l, 
           code: l.code || meta.code || `${cfg.prefix}${String(countBefore + 1).padStart(3, '0')}`, 
           color: l.color || meta.color || cfg.color,
-          teacher_name: teacher
+          teacher_name: teacher,
+          schedule_days: scheduleDays,
+          schedule_time: scheduleTime,
         }
       })
       setLevels(withCodes)
@@ -947,12 +1044,18 @@ function saveLocalAdminLevels(levelsList: any[]) {
         const teacher = (lvl.teacher_name !== undefined && lvl.teacher_name !== null) 
           ? lvl.teacher_name 
           : (meta.teacher_name || null)
+        const scheduleDays = Array.isArray(lvl.schedule_days) && lvl.schedule_days.length > 0
+          ? lvl.schedule_days
+          : (Array.isArray(meta.schedule_days) ? meta.schedule_days : [])
+        const scheduleTime = lvl.schedule_time || meta.schedule_time || null
         return {
           ...lvl,
           academic_level: acadLevel,
           code: lvl.code || meta.code || fallbackCode,
           color: lvl.color || meta.color || cfg.color,
-          teacher_name: teacher
+          teacher_name: teacher,
+          schedule_days: scheduleDays,
+          schedule_time: scheduleTime,
         }
       })
       setLevels(enriched)
@@ -968,6 +1071,8 @@ function saveLocalAdminLevels(levelsList: any[]) {
     const code = newLevelCode || generateNextTurmaCode(cfg.prefix, levels)
     const color = newLevelColor || cfg.color
     const teacher = newLevelTeacherName.trim() || null
+    const scheduleDays = WEEK_DAYS.filter(d => newLevelScheduleDays.includes(d.key)).map(d => d.key)
+    const scheduleTime = buildScheduleTime(newLevelStartTime, newLevelEndTime)
 
     if (isLocalMode || !supabase) {
       const newLvl = {
@@ -978,18 +1083,30 @@ function saveLocalAdminLevels(levelsList: any[]) {
         color: color,
         academic_level: acadLevel,
         teacher_name: teacher,
+        schedule_days: scheduleDays,
+        schedule_time: scheduleTime,
       }
       const list = getLocalAdminLevels()
       list.push(newLvl)
       list.sort((a, b) => a.min_xp - b.min_xp)
       saveLocalAdminLevels(list)
-      saveTurmaLocalMeta(newLvl.id, { code, academic_level: acadLevel, color, teacher_name: teacher })
+      saveTurmaLocalMeta(newLvl.id, {
+        code,
+        academic_level: acadLevel,
+        color,
+        teacher_name: teacher,
+        schedule_days: scheduleDays,
+        schedule_time: scheduleTime,
+      })
       setLevels(list)
       show('Turma criada!', 'success')
       setActiveModal(null)
       setNewLevelName('')
       setNewLevelXP(0)
       setNewLevelTeacherName('')
+      setNewLevelScheduleDays([])
+      setNewLevelStartTime('')
+      setNewLevelEndTime('')
       return
     }
 
@@ -1000,14 +1117,25 @@ function saveLocalAdminLevels(levelsList: any[]) {
       color: color,
       academic_level: acadLevel,
       teacher_name: teacher,
+      schedule_days: scheduleDays,
+      schedule_time: scheduleTime,
     }
 
-    // 1. Tenta salvar tudo (caso Supabase já tenha code, academic_level e teacher_name)
+    // 1. Tenta salvar tudo (incluindo schedule_days e schedule_time)
     let res = await supabase.from('levels').insert(payload).select()
     let error = res.error
     let createdItem = res.data?.[0]
 
-    // 2. Se falhar por colunas ausentes no schema do Supabase, remove-as
+    // 2. Se falhar porque schedule_days/schedule_time ainda não existem no Supabase, remove-as e mantém o resto
+    if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('schedule_days') || error.message?.includes('schedule_time'))) {
+      delete payload.schedule_days
+      delete payload.schedule_time
+      const retrySchedule = await supabase.from('levels').insert(payload).select()
+      error = retrySchedule.error
+      createdItem = retrySchedule.data?.[0]
+    }
+
+    // 3. Se ainda falhar por colunas extras ausentes no schema, remove-as
     if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('code') || error.message?.includes('academic_level') || error.message?.includes('teacher_name'))) {
       delete payload.code
       delete payload.academic_level
@@ -1017,7 +1145,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
       createdItem = retry.data?.[0]
     }
 
-    // 3. Fallback estrito: colunas essenciais originais
+    // 4. Fallback estrito: colunas essenciais originais
     if (error) {
       const basicPayload = {
         name: newLevelName.trim() || `${code} - Nova Turma`,
@@ -1034,13 +1162,23 @@ function saveLocalAdminLevels(levelsList: any[]) {
       show('Erro ao criar turma.', 'error')
     } else {
       if (createdItem?.id) {
-        saveTurmaLocalMeta(createdItem.id, { code, academic_level: acadLevel, color, teacher_name: teacher })
+        saveTurmaLocalMeta(createdItem.id, {
+          code,
+          academic_level: acadLevel,
+          color,
+          teacher_name: teacher,
+          schedule_days: scheduleDays,
+          schedule_time: scheduleTime,
+        })
       }
       show('Turma criada com sucesso!', 'success')
       setActiveModal(null)
       setNewLevelName('')
       setNewLevelXP(0)
       setNewLevelTeacherName('')
+      setNewLevelScheduleDays([])
+      setNewLevelStartTime('')
+      setNewLevelEndTime('')
       loadLevels()
     }
   }
@@ -1053,6 +1191,8 @@ function saveLocalAdminLevels(levelsList: any[]) {
     const code = newLevelCode || editingLevel.code || generateNextTurmaCode(cfg.prefix, levels.filter(l => l.id !== editingLevel.id))
     const color = newLevelColor || cfg.color
     const teacher = newLevelTeacherName.trim() || null
+    const scheduleDays = WEEK_DAYS.filter(d => newLevelScheduleDays.includes(d.key)).map(d => d.key)
+    const scheduleTime = buildScheduleTime(newLevelStartTime, newLevelEndTime)
 
     // Propaga o professor para todos os alunos que pertencem a esta turma
     async function propagateTeacherToStudents(turmaId: string, profName: string | null) {
@@ -1095,10 +1235,19 @@ function saveLocalAdminLevels(levelsList: any[]) {
           color: color,
           academic_level: acadLevel,
           teacher_name: teacher,
+          schedule_days: scheduleDays,
+          schedule_time: scheduleTime,
         }
         list.sort((a, b) => a.min_xp - b.min_xp)
         saveLocalAdminLevels(list)
-        saveTurmaLocalMeta(editingLevel.id, { code, academic_level: acadLevel, color, teacher_name: teacher })
+        saveTurmaLocalMeta(editingLevel.id, {
+          code,
+          academic_level: acadLevel,
+          color,
+          teacher_name: teacher,
+          schedule_days: scheduleDays,
+          schedule_time: scheduleTime,
+        })
         setLevels(list)
         await propagateTeacherToStudents(editingLevel.id, teacher)
         show(teacher ? `Turma atualizada e alunos atrelados ao Prof. ${teacher}!` : 'Turma atualizada!', 'success')
@@ -1107,6 +1256,9 @@ function saveLocalAdminLevels(levelsList: any[]) {
         setNewLevelName('')
         setNewLevelXP(0)
         setNewLevelTeacherName('')
+        setNewLevelScheduleDays([])
+        setNewLevelStartTime('')
+        setNewLevelEndTime('')
         loadUsers()
       }
       return
@@ -1119,12 +1271,22 @@ function saveLocalAdminLevels(levelsList: any[]) {
       color: color,
       academic_level: acadLevel,
       teacher_name: teacher,
+      schedule_days: scheduleDays,
+      schedule_time: scheduleTime,
     }
 
-    // 1. Tenta atualizar com todos os campos (se colunas code/academic_level/teacher_name existirem no Supabase)
+    // 1. Tenta atualizar com todos os campos (incluindo schedule_days e schedule_time)
     let { error } = await supabase.from('levels').update(payload).eq('id', editingLevel.id)
 
-    // 2. Se falhar por coluna não encontrada (PGRST204 / 42703), remove campos extras
+    // 2. Se falhar porque schedule_days/schedule_time ainda não existem no Supabase, remove-as e tenta novamente
+    if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('schedule_days') || error.message?.includes('schedule_time'))) {
+      delete payload.schedule_days
+      delete payload.schedule_time
+      const retrySchedule = await supabase.from('levels').update(payload).eq('id', editingLevel.id)
+      error = retrySchedule.error
+    }
+
+    // 3. Se ainda falhar por coluna não encontrada (PGRST204 / 42703), remove campos extras
     if (error && (error.code === 'PGRST204' || error.code === '42703' || error.message?.includes('code') || error.message?.includes('academic_level') || error.message?.includes('teacher_name'))) {
       delete payload.code
       delete payload.academic_level
@@ -1133,7 +1295,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
       error = retry.error
     }
 
-    // 3. Fallback de garantia: apenas as colunas padrão originais
+    // 4. Fallback de garantia: apenas as colunas padrão originais
     if (error) {
       const basicPayload = {
         name: newLevelName.trim(),
@@ -1148,8 +1310,15 @@ function saveLocalAdminLevels(levelsList: any[]) {
       console.error('Erro ao atualizar turma:', error)
       show('Erro ao atualizar turma.', 'error')
     } else {
-      // Salva no cache local para persistir cor, código, nível e professor imediatamente
-      saveTurmaLocalMeta(editingLevel.id, { code, academic_level: acadLevel, color, teacher_name: teacher })
+      // Salva no cache local para persistir cor, código, nível, professor e horários imediatamente
+      saveTurmaLocalMeta(editingLevel.id, {
+        code,
+        academic_level: acadLevel,
+        color,
+        teacher_name: teacher,
+        schedule_days: scheduleDays,
+        schedule_time: scheduleTime,
+      })
 
       // Propaga o professor para todos os alunos que fazem parte desta turma
       await propagateTeacherToStudents(editingLevel.id, teacher)
@@ -1167,6 +1336,9 @@ function saveLocalAdminLevels(levelsList: any[]) {
       setNewLevelName('')
       setNewLevelXP(0)
       setNewLevelTeacherName('')
+      setNewLevelScheduleDays([])
+      setNewLevelStartTime('')
+      setNewLevelEndTime('')
       loadLevels()
       loadUsers()
     }
@@ -1320,6 +1492,106 @@ function saveLocalAdminLevels(levelsList: any[]) {
   const hasActiveLevelFilters =
     levelSearchQuery.trim() !== '' ||
     levelAcademicFilter !== 'all'
+
+  // Agrupamento em cascata de Turmas por Nível Pedagógico
+  const levelsGroupedByAcademicLevel = useMemo(() => {
+    const groupsMap = new Map<string, any[]>()
+
+    // Garante a presença de todos os níveis oficiais/cadastrados quando não há filtro restritivo
+    const baseLevels = Array.from(
+      new Set([...OFFICIAL_ACADEMIC_LEVELS.map(l => l.label), ...availableAcademicLevels])
+    )
+    baseLevels.forEach(lbl => {
+      if (levelAcademicFilter === 'all' || levelAcademicFilter === lbl) {
+        groupsMap.set(lbl, [])
+      }
+    })
+
+    filteredLevels.forEach(lvl => {
+      const acadLvl = getAcademicLevel(lvl)
+      if (!groupsMap.has(acadLvl)) {
+        groupsMap.set(acadLvl, [])
+      }
+      groupsMap.get(acadLvl)!.push(lvl)
+    })
+
+    const officialOrder = OFFICIAL_ACADEMIC_LEVELS.map(l => l.label)
+    return Array.from(groupsMap.entries())
+      .filter(([, turmas]) => {
+        if (levelSearchQuery.trim() !== '') return turmas.length > 0
+        return true
+      })
+      .sort(([a], [b]) => {
+        const idxA = officialOrder.indexOf(a)
+        const idxB = officialOrder.indexOf(b)
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB
+        if (idxA !== -1) return -1
+        if (idxB !== -1) return 1
+        return a.localeCompare(b, 'pt-BR')
+      })
+      .map(([acadLabel, turmas]) => {
+        const theme = getAcademicLevelTheme(acadLabel)
+        const cfg = getAcademicLevelConfig(acadLabel)
+        const sortedTurmas = [...turmas].sort((a, b) =>
+          (a.code || a.name || '').localeCompare(b.code || b.name || '', 'pt-BR', { numeric: true })
+        )
+        const totalStudentsInLevel = sortedTurmas.reduce(
+          (acc, t) => acc + allStudents.filter(s => s.level_id === t.id || s.level?.id === t.id).length,
+          0
+        )
+        return {
+          label: acadLabel,
+          color: cfg.color || theme.dot,
+          theme,
+          turmas: sortedTurmas,
+          totalStudents: totalStudentsInLevel,
+        }
+      })
+  }, [filteredLevels, availableAcademicLevels, levelAcademicFilter, levelSearchQuery, allStudents])
+
+  // Agenda dos Professores (turmas filtradas por professor/nível e agrupadas por dia da semana)
+  const teacherScheduleData = useMemo(() => {
+    const matching = levels.filter(lvl => {
+      if (scheduleTeacherFilter !== 'all') {
+        if (scheduleTeacherFilter === 'unassigned') {
+          if (lvl.teacher_name) return false
+        } else if ((lvl.teacher_name || '').toLowerCase() !== scheduleTeacherFilter.toLowerCase()) {
+          return false
+        }
+      }
+      if (scheduleAcademicFilter !== 'all' && getAcademicLevel(lvl) !== scheduleAcademicFilter) {
+        return false
+      }
+      return true
+    })
+
+    const byDay = WEEK_DAYS.map(day => {
+      const classes = matching
+        .filter(lvl => Array.isArray(lvl.schedule_days) && lvl.schedule_days.includes(day.key))
+        .sort((a, b) => {
+          const diff = getScheduleSortMinutes(a.schedule_time) - getScheduleSortMinutes(b.schedule_time)
+          if (diff !== 0) return diff
+          return (a.name || '').localeCompare(b.name || '', 'pt-BR')
+        })
+      return {
+        ...day,
+        classes,
+      }
+    })
+
+    const unscheduled = matching
+      .filter(lvl => !Array.isArray(lvl.schedule_days) || lvl.schedule_days.length === 0)
+      .sort((a, b) => (a.code || a.name || '').localeCompare(b.code || b.name || '', 'pt-BR', { numeric: true }))
+
+    const totalScheduledSlots = byDay.reduce((acc, d) => acc + d.classes.length, 0)
+
+    return {
+      byDay,
+      unscheduled,
+      totalScheduledSlots,
+      totalFilteredClasses: matching.length,
+    }
+  }, [levels, scheduleTeacherFilter, scheduleAcademicFilter])
 
   // Combina opções de Níveis (Todos + Ligas do Sistema + Níveis já usados em baralhos)
   const availableLevelOptions = useMemo(() => {
@@ -1529,7 +1801,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
         title={<>Painel <span className="text-blue-600 dark:text-blue-400">Admin</span></>}
         subtitle={<>Gerencie o ecossistema <strong className="text-slate-700 dark:text-slate-300">AuraUP</strong>, <strong className="text-blue-600 dark:text-blue-400">alunos</strong>, <strong className="text-indigo-600 dark:text-indigo-400">turmas</strong>, <strong className="text-amber-600 dark:text-amber-400">baralhos</strong>, <strong className="text-emerald-600 dark:text-emerald-400">palavras</strong> e <strong className="text-rose-600 dark:text-rose-400">feedbacks</strong>.</>}
         actions={
-          <div className="w-full sm:w-auto bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80 grid grid-cols-5 gap-1 shadow-2xs">
+          <div className="w-full sm:w-auto bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700/80 grid grid-cols-3 sm:grid-cols-6 gap-1 shadow-2xs">
             <button
               type="button"
               title="Alunos"
@@ -1556,6 +1828,20 @@ function saveLocalAdminLevels(levelsList: any[]) {
             >
               <GraduationCap size={15} className="shrink-0" />
               <span className="truncate">Turma/Nível</span>
+            </button>
+
+            <button
+              type="button"
+              title="Agenda do Professor"
+              onClick={() => setActiveTab('schedule')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-1 sm:px-3 rounded-lg text-xs sm:text-sm font-heading font-bold transition-all cursor-pointer ${
+                activeTab === 'schedule'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/50'
+              }`}
+            >
+              <Calendar size={15} className="shrink-0" />
+              <span className="truncate">Agenda</span>
             </button>
 
             <button
@@ -2172,18 +2458,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
               <Button 
                 variant="primary" 
                 size="sm" 
-                onClick={() => {
-                  setEditingLevel(null)
-                  const firstCfg = OFFICIAL_ACADEMIC_LEVELS[0]
-                  const nextCode = generateNextTurmaCode(firstCfg.prefix, levels)
-                  setNewLevelName('')
-                  setNewLevelCode(nextCode)
-                  setNewLevelXP(0)
-                  setNewLevelColor(firstCfg.color)
-                  setNewLevelAcademicLevel(firstCfg.label)
-                  setNewLevelTeacherName('')
-                  setActiveModal('addLevel')
-                }}
+                onClick={() => openCreateTurmaForLevel()}
               >
                 <Plus size={15} /> Nova Turma
               </Button>
@@ -2294,7 +2569,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
             </div>
           </div>
 
-          {filteredLevels.length === 0 ? (
+          {levelsGroupedByAcademicLevel.length === 0 ? (
             <div className="card-3d p-8 sm:p-12 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex flex-col items-center text-center gap-3">
               <Search size={36} className="text-slate-300 dark:text-slate-600" />
               <div>
@@ -2319,125 +2594,514 @@ function saveLocalAdminLevels(levelsList: any[]) {
               )}
             </div>
           ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {filteredLevels.map((lvl) => {
-              const studentsInTurma = allStudents.filter(s => s.level_id === lvl.id || s.level?.id === lvl.id)
-              const acadLvl = getAcademicLevel(lvl)
-              const theme = getAcademicLevelTheme(acadLvl)
+            <div className="space-y-3">
+              {/* Controle rápido Expandir / Recolher todos os Níveis */}
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-0.5">
+                <span>
+                  Clique em um <strong className="text-slate-700 dark:text-slate-200">Nível Pedagógico</strong> para ver as turmas atreladas a ele.
+                </span>
+                {(() => {
+                  const allExpanded = levelsGroupedByAcademicLevel.every(
+                    g => expandedAcademicLevels[g.label] ?? false
+                  )
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: Record<string, boolean> = {}
+                        levelsGroupedByAcademicLevel.forEach(g => {
+                          next[g.label] = !allExpanded
+                        })
+                        setExpandedAcademicLevels(prev => ({ ...prev, ...next }))
+                      }}
+                      className="text-xs font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer shrink-0"
+                    >
+                      {allExpanded ? 'Recolher todos' : 'Expandir todos'}
+                    </button>
+                  )
+                })()}
+              </div>
 
-              return (
-                <div 
-                  key={lvl.id}
-                  className="card-3d p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-blue-400/60 transition-all flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div 
-                        className="w-3.5 h-10 rounded-md shrink-0 shadow-xs" 
-                        style={{ backgroundColor: lvl.color || '#3B82F6' }} 
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          {lvl.code && (
-                            <span 
-                              className="px-2 py-0.5 rounded-md text-[11px] font-black tracking-wide shrink-0 shadow-2xs" 
-                              style={{ 
-                                backgroundColor: `${lvl.color || '#2563EB'}15`, 
-                                color: lvl.color || '#2563EB', 
-                                border: `1px solid ${lvl.color || '#2563EB'}35` 
-                              }}
-                            >
-                              {lvl.code}
-                            </span>
-                          )}
-                          <h3 className="font-heading font-bold text-base text-slate-900 dark:text-white leading-snug truncate">
-                            {lvl.name}
-                          </h3>
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className={`inline-flex items-center gap-1 text-[11px] font-heading font-semibold px-2 py-0.5 rounded-md border ${theme.bg} ${theme.text} ${theme.border}`}>
-                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: theme.dot }} />
-                            Nível: {acadLvl}
-                          </span>
-                          <span className="text-xs font-normal text-slate-400">
-                            Ingresso: <span className="font-semibold text-amber-600 dark:text-amber-400">{lvl.min_xp} XP</span>
-                          </span>
-                        </div>
+              {/* Visualização em Cascata por Nível Pedagógico */}
+              {levelsGroupedByAcademicLevel.map(group => {
+                const isExpanded =
+                  hasActiveLevelFilters ? true : (expandedAcademicLevels[group.label] ?? false)
 
-                        {/* Badge de Professor ou Aviso para Definir Professor */}
-                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                          {lvl.teacher_name ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-heading font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700/70 px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-600 shadow-2xs">
-                              <GraduationCap size={12} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                              Prof. <strong className="text-blue-600 dark:text-blue-400">{lvl.teacher_name}</strong>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setEditingLevel(lvl)
-                                const cfg = getAcademicLevelConfig(lvl)
-                                setNewLevelName(lvl.name)
-                                setNewLevelCode(lvl.code || generateNextTurmaCode(cfg.prefix, levels.filter(l => l.id !== lvl.id)))
-                                setNewLevelXP(lvl.min_xp)
-                                setNewLevelColor(lvl.color || cfg.color)
-                                setNewLevelAcademicLevel(lvl.academic_level || cfg.label)
-                                setNewLevelTeacherName('')
-                                setActiveModal('editLevel')
-                              }}
-                              className="inline-flex items-center gap-1 text-[11px] font-heading font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/80 px-2 py-0.5 rounded-md border border-amber-300/80 dark:border-amber-700/80 cursor-pointer transition-all shadow-2xs group"
-                              title="Clique para definir o professor responsável por esta turma"
+                return (
+                  <div
+                    key={group.label}
+                    className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs transition-all"
+                  >
+                    {/* Card do Nível (Cabeçalho clicável da cascata) */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() =>
+                        setExpandedAcademicLevels(prev => ({
+                          ...prev,
+                          [group.label]: !(prev[group.label] ?? false),
+                        }))
+                      }
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setExpandedAcademicLevels(prev => ({
+                            ...prev,
+                            [group.label]: !(prev[group.label] ?? false),
+                          }))
+                        }
+                      }}
+                      className="w-full px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors cursor-pointer select-none"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div
+                          className="w-3.5 h-11 rounded-lg shrink-0 shadow-2xs"
+                          style={{ backgroundColor: group.color }}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-heading font-bold text-base sm:text-lg text-slate-900 dark:text-white truncate">
+                              {group.label}
+                            </h3>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] font-heading font-semibold px-2.5 py-0.5 rounded-full border ${group.theme.bg} ${group.theme.text} ${group.theme.border}`}
                             >
-                              <AlertTriangle size={11} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                              <span>Definir professor</span>
-                              <span className="text-[10px] text-amber-500 group-hover:translate-x-0.5 transition-transform">→</span>
-                            </button>
-                          )}
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: group.color }} />
+                              {group.turmas.length} {group.turmas.length === 1 ? 'turma' : 'turmas'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-3 flex-wrap">
+                            <span className="inline-flex items-center gap-1">
+                              <Users size={12} className="text-blue-500" />
+                              <strong className="text-slate-700 dark:text-slate-200">{group.totalStudents}</strong>{' '}
+                              {group.totalStudents === 1 ? 'aluno matriculado' : 'alunos matriculados'}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation()
+                            openCreateTurmaForLevel(group.label)
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-heading font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer"
+                          title={`Criar nova turma no nível ${group.label}`}
+                        >
+                          <Plus size={13} /> Nova Turma
+                        </button>
+                        <div className="w-8 h-8 rounded-xl bg-slate-100/80 dark:bg-slate-800 flex items-center justify-center text-slate-500">
+                          <ChevronDown
+                            size={17}
+                            className={`transition-transform duration-200 ${isExpanded ? 'rotate-180' : 'rotate-0'}`}
+                          />
                         </div>
                       </div>
                     </div>
 
-                    <button 
-                      onClick={() => {
-                        setEditingLevel(lvl)
-                        const cfg = getAcademicLevelConfig(lvl)
-                        setNewLevelName(lvl.name)
-                        setNewLevelCode(lvl.code || generateNextTurmaCode(cfg.prefix, levels.filter(l => l.id !== lvl.id)))
-                        setNewLevelXP(lvl.min_xp)
-                        setNewLevelColor(lvl.color || cfg.color)
-                        setNewLevelAcademicLevel(lvl.academic_level || cfg.label)
-                        setNewLevelTeacherName(lvl.teacher_name || '')
-                        setActiveModal('editLevel')
-                      }}
-                      className="btn-3d-icon w-8 h-8 !rounded-lg text-slate-500 hover:text-blue-600 cursor-pointer shrink-0"
-                      title="Editar Turma/Nível"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                  </div>
+                    {/* Turmas em Cascata dentro do Nível */}
+                    {isExpanded && (
+                      <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 sm:p-4">
+                        {group.turmas.length === 0 ? (
+                          <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 space-y-2.5">
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Nenhuma turma cadastrada no nível <strong>{group.label}</strong> ainda.
+                            </p>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => openCreateTurmaForLevel(group.label)}
+                            >
+                              <Plus size={14} /> Criar primeira turma neste nível
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {group.turmas.map(lvl => {
+                              const studentsInTurma = allStudents.filter(
+                                s => s.level_id === lvl.id || s.level?.id === lvl.id
+                              )
+                              const daysText = formatScheduleDays(lvl.schedule_days)
+                              const hasSchedule = Boolean(daysText || lvl.schedule_time)
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700/60 text-xs">
-                    <span className="font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <Users size={14} className="text-blue-500" />
-                      <strong>{studentsInTurma.length}</strong> {studentsInTurma.length === 1 ? 'aluno' : 'alunos'}
-                    </span>
+                              return (
+                                <div
+                                  key={lvl.id}
+                                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-slate-800 shadow-2xs hover:border-blue-400/70 transition-all flex flex-col justify-between gap-3"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-start gap-2.5 min-w-0">
+                                      <div
+                                        className="w-2.5 h-10 rounded-md shrink-0 mt-0.5"
+                                        style={{ backgroundColor: lvl.color || group.color }}
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          {lvl.code && (
+                                            <span
+                                              className="px-2 py-0.5 rounded-md text-[11px] font-black tracking-wide shrink-0 shadow-2xs"
+                                              style={{
+                                                backgroundColor: `${lvl.color || group.color}15`,
+                                                color: lvl.color || group.color,
+                                                border: `1px solid ${lvl.color || group.color}35`,
+                                              }}
+                                            >
+                                              {lvl.code}
+                                            </span>
+                                          )}
+                                          <h4 className="font-heading font-bold text-sm sm:text-base text-slate-900 dark:text-white leading-snug truncate">
+                                            {lvl.name}
+                                          </h4>
+                                        </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedLevelFilter(lvl.id)
-                        setActiveModal('viewLeagueUsers')
-                      }}
-                      className="text-xs font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      Ver alunos →
-                    </button>
+                                        {/* Professor Responsável */}
+                                        <div className="flex items-center gap-2 mt-2 flex-wrap">
+                                          {lvl.teacher_name ? (
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-heading font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700/70 px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-600 shadow-2xs">
+                                              <GraduationCap size={12} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                                              Prof. <strong className="text-blue-600 dark:text-blue-400">{lvl.teacher_name}</strong>
+                                            </span>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => openEditTurmaModal(lvl)}
+                                              className="inline-flex items-center gap-1 text-[11px] font-heading font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/80 px-2 py-0.5 rounded-md border border-amber-300/80 dark:border-amber-700/80 cursor-pointer transition-all shadow-2xs group"
+                                              title="Clique para definir o professor responsável"
+                                            >
+                                              <AlertTriangle size={11} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                                              <span>Definir professor</span>
+                                              <span className="text-[10px] text-amber-500 group-hover:translate-x-0.5 transition-transform">→</span>
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {/* Dias e Horário da Turma */}
+                                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                                          {hasSchedule ? (
+                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50/80 dark:bg-indigo-950/50 px-2 py-0.5 rounded-md border border-indigo-200/70 dark:border-indigo-800/70">
+                                              <Calendar size={11} className="shrink-0" />
+                                              <span>
+                                                {daysText || 'Sem dia'}
+                                                {lvl.schedule_time ? ` • ${lvl.schedule_time}` : ''}
+                                              </span>
+                                            </span>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => openEditTurmaModal(lvl)}
+                                              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 bg-slate-100/70 dark:bg-slate-700/50 px-2 py-0.5 rounded-md border border-dashed border-slate-300 dark:border-slate-600 cursor-pointer transition-colors"
+                                              title="Clique para definir dia e horário desta turma"
+                                            >
+                                              <Clock size={11} className="shrink-0" />
+                                              <span>Definir dia/horário →</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditTurmaModal(lvl)}
+                                      className="btn-3d-icon w-8 h-8 !rounded-lg text-slate-500 hover:text-blue-600 cursor-pointer shrink-0"
+                                      title="Editar Turma"
+                                    >
+                                      <Pencil size={14} />
+                                    </button>
+                                  </div>
+
+                                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700/60 text-xs">
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                                        <Users size={13} className="text-blue-500" />
+                                        <strong className="text-slate-700 dark:text-slate-200">{studentsInTurma.length}</strong>{' '}
+                                        {studentsInTurma.length === 1 ? 'aluno' : 'alunos'}
+                                      </span>
+                                      <span className="text-[11px] text-slate-400">
+                                        {lvl.min_xp} XP
+                                      </span>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedLevelFilter(lvl.id)
+                                        setActiveModal('viewLeagueUsers')
+                                      }}
+                                      className="text-xs font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                    >
+                                      Ver alunos →
+                                    </button>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
+          )}
+        </section>
+      ) : activeTab === 'schedule' ? (
+        /* Agenda do Professor (Exclusiva do Admin) */
+        <section className="w-full space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Calendar size={20} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                <h2 className="text-lg sm:text-xl font-heading font-semibold text-slate-800 dark:text-white">
+                  Agenda dos Professores
+                </h2>
+              </div>
+              <span className="text-xs font-heading font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 px-2.5 py-0.5 rounded-md border border-blue-200/60 dark:border-blue-800 shadow-xs">
+                <span className="font-bold">{teacherScheduleData.totalScheduledSlots}</span>{' '}
+                {teacherScheduleData.totalScheduledSlots === 1 ? 'aula na semana' : 'aulas na semana'}
+              </span>
+            </div>
+
+            <Button variant="primary" size="sm" onClick={() => openCreateTurmaForLevel()}>
+              <Plus size={15} /> Nova Turma
+            </Button>
           </div>
+
+          {/* Filtros da Agenda: Professor e Nível */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-heading font-semibold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
+                <GraduationCap size={14} /> Professor:
+              </span>
+              <button
+                type="button"
+                onClick={() => setScheduleTeacherFilter('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-heading font-semibold transition-all cursor-pointer border ${
+                  scheduleTeacherFilter === 'all'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                }`}
+              >
+                Todos
+              </button>
+              {adminTeachers.map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setScheduleTeacherFilter(t)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-heading font-semibold transition-all cursor-pointer border ${
+                    scheduleTeacherFilter === t
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  Prof. {t}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setScheduleTeacherFilter('unassigned')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-heading font-semibold transition-all cursor-pointer border ${
+                  scheduleTeacherFilter === 'unassigned'
+                    ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70 hover:bg-amber-50/70'
+                }`}
+              >
+                Sem professor
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={scheduleAcademicFilter}
+                onChange={e => setScheduleAcademicFilter(e.target.value)}
+                className="h-9 px-3 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600 cursor-pointer"
+              >
+                <option value="all">Nível: Todos</option>
+                {availableAcademicLevels.map(lbl => (
+                  <option key={lbl} value={lbl}>{lbl}</option>
+                ))}
+              </select>
+
+              {(scheduleTeacherFilter !== 'all' || scheduleAcademicFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleTeacherFilter('all')
+                    setScheduleAcademicFilter('all')
+                  }}
+                  className="h-9 px-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/60 cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Grade Semanal (Segunda a Domingo) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {teacherScheduleData.byDay.map(day => (
+              <div
+                key={day.key}
+                className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs flex flex-col"
+              >
+                <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200/70 dark:border-slate-700/80 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-blue-600" />
+                    <h3 className="font-heading font-bold text-sm text-slate-800 dark:text-white">
+                      {day.full}
+                    </h3>
+                  </div>
+                  <span className="text-[11px] font-heading font-bold px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    {day.classes.length} {day.classes.length === 1 ? 'turma' : 'turmas'}
+                  </span>
+                </div>
+
+                <div className="p-3 space-y-2.5 flex-1">
+                  {day.classes.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400 dark:text-slate-500">
+                      Nenhuma turma agendada para {day.full.toLowerCase()}.
+                    </div>
+                  ) : (
+                    day.classes.map(lvl => {
+                      const acadLvl = getAcademicLevel(lvl)
+                      const theme = getAcademicLevelTheme(acadLvl)
+                      const studentsInTurma = allStudents.filter(
+                        s => s.level_id === lvl.id || s.level?.id === lvl.id
+                      )
+
+                      return (
+                        <div
+                          key={`${day.key}-${lvl.id}`}
+                          className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/50 hover:border-blue-400/70 transition-all space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2 min-w-0">
+                              <div
+                                className="w-1.5 self-stretch rounded-full shrink-0"
+                                style={{ backgroundColor: lvl.color || theme.dot }}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 text-xs font-heading font-bold text-indigo-600 dark:text-indigo-400">
+                                  <Clock size={12} className="shrink-0" />
+                                  <span>{lvl.schedule_time || 'Horário não informado'}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                  {lvl.code && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-black"
+                                      style={{
+                                        backgroundColor: `${lvl.color || theme.dot}18`,
+                                        color: lvl.color || theme.dot,
+                                      }}
+                                    >
+                                      {lvl.code}
+                                    </span>
+                                  )}
+                                  <h4 className="font-heading font-bold text-sm text-slate-900 dark:text-white truncate">
+                                    {lvl.name}
+                                  </h4>
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => openEditTurmaModal(lvl)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
+                              title="Editar turma e horário"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-[11px]">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`px-1.5 py-0.5 rounded font-semibold border ${theme.bg} ${theme.text} ${theme.border}`}>
+                                {acadLvl}
+                              </span>
+                              {lvl.teacher_name ? (
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                  Prof. {lvl.teacher_name}
+                                </span>
+                              ) : (
+                                <span className="font-bold text-amber-600 dark:text-amber-400">
+                                  Sem professor
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedLevelFilter(lvl.id)
+                                setActiveModal('viewLeagueUsers')
+                              }}
+                              className="font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                            >
+                              {studentsInTurma.length} {studentsInTurma.length === 1 ? 'aluno' : 'alunos'}
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Turmas sem dia/horário definido */}
+          {teacherScheduleData.unscheduled.length > 0 && (
+            <div className="rounded-2xl border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle size={16} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                  <h3 className="font-heading font-bold text-sm text-amber-900 dark:text-amber-200">
+                    Turmas sem dia e horário definidos ({teacherScheduleData.unscheduled.length})
+                  </h3>
+                </div>
+                <span className="text-xs text-amber-700 dark:text-amber-300">
+                  Clique em uma turma para configurar a agenda.
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {teacherScheduleData.unscheduled.map(lvl => {
+                  const acadLvl = getAcademicLevel(lvl)
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      onClick={() => openEditTurmaModal(lvl)}
+                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-800/60 hover:border-blue-400 text-left flex items-center justify-between gap-2 transition-all cursor-pointer shadow-2xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {lvl.code && (
+                            <span className="text-[10px] font-black text-blue-600 dark:text-blue-400">
+                              {lvl.code}
+                            </span>
+                          )}
+                          <span className="font-heading font-bold text-xs sm:text-sm text-slate-800 dark:text-white truncate">
+                            {lvl.name}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {acadLvl} • {lvl.teacher_name ? `Prof. ${lvl.teacher_name}` : 'Sem professor'}
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-heading font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                        Agendar →
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
           )}
         </section>
       ) : activeTab === 'decks' ? (
@@ -4313,8 +4977,8 @@ function saveLocalAdminLevels(levelsList: any[]) {
               onChange={e => handleAcademicLevelChange(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all shadow-2xs cursor-pointer"
             >
-              {OFFICIAL_ACADEMIC_LEVELS.map(lvl => (
-                <option key={lvl.key} value={lvl.label}>{lvl.label}</option>
+              {availableAcademicLevels.map(lvlLabel => (
+                <option key={lvlLabel} value={lvlLabel}>{lvlLabel}</option>
               ))}
             </select>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
@@ -4379,6 +5043,69 @@ function saveLocalAdminLevels(levelsList: any[]) {
                 ? 'Ao definir ou alterar o professor, todos os alunos que fazem parte desta turma ficarão atrelados a ele.' 
                 : 'Os alunos adicionados a esta turma ficarão vinculados a este professor.'}
             </p>
+          </div>
+
+          {/* Dias da Semana e Horário da Turma */}
+          <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <Calendar size={13} className="text-indigo-500" />
+                Dias da Semana
+              </label>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEK_DAYS.map(day => {
+                  const selected = newLevelScheduleDays.includes(day.key)
+                  return (
+                    <button
+                      key={day.key}
+                      type="button"
+                      onClick={() =>
+                        setNewLevelScheduleDays(prev =>
+                          prev.includes(day.key)
+                            ? prev.filter(k => k !== day.key)
+                            : [...prev, day.key]
+                        )
+                      }
+                      className={`py-2 rounded-lg text-xs font-heading font-bold border transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                      }`}
+                      title={day.full}
+                    >
+                      {day.short}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                  <Clock size={12} className="text-indigo-500" />
+                  Horário de Início
+                </label>
+                <input
+                  type="time"
+                  value={newLevelStartTime}
+                  onChange={e => setNewLevelStartTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                  <Clock size={12} className="text-indigo-500" />
+                  Horário de Término
+                </label>
+                <input
+                  type="time"
+                  value={newLevelEndTime}
+                  onChange={e => setNewLevelEndTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium text-slate-900 dark:text-white outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/30 transition-all"
+                />
+              </div>
+            </div>
           </div>
 
           <AdminField label="XP Mínimo para Ingresso" value={newLevelXP} onChange={setNewLevelXP} type="number" />
