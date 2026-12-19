@@ -499,60 +499,87 @@ export function DashboardPage() {
                 </Button>
               </div>
 
-              {/* Missão Express + Revisão Total lado a lado no Mobile */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
+              {/* Missão Express (Mobile — mesmo formato e tamanho da Missão Completa) */}
+              <div
+                className={`p-3 rounded-2xl border space-y-2 transition-opacity ${
+                  dailyMissions.expressBlocked && !dailyMissions.mixedDone
+                    ? 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 opacity-70'
+                    : 'border-[#55A8FF]/40 bg-gradient-to-br from-[#E7F2FF]/90 to-white dark:from-blue-950/35 dark:to-slate-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold uppercase tracking-wider text-[#1769D5] dark:text-[#55A8FF]">
+                    <Zap size={12} className="text-[#1769D5] dark:text-[#55A8FF]" /> Missão Express
+                  </span>
+                  {dailyMissions.mixedDone ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold text-[#32C875]">
+                      <CheckCircle2 size={12} /> Concluída Hoje
+                    </span>
+                  ) : dailyMissions.expressBlocked ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-heading font-bold text-slate-500 dark:text-slate-400">
+                      <Lock size={11} /> Indisponível hoje
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-heading font-extrabold px-2 py-0.5 rounded-lg bg-[#1769D5] text-white">
+                      +{MISSION_MIXED_CONFIG.rewardXP} XP
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#55708F] dark:text-slate-300 leading-snug">
+                  {dailyMissions.mixedDone
+                    ? 'Parabéns! Você concluiu a Missão Express de hoje e garantiu sua recompensa!'
+                    : dailyMissions.expressBlocked
+                      ? 'Você já fez a Missão Completa hoje. Esta missão libera novamente amanhã.'
+                      : `${missionMixedCardsCount} cards misturados dos seus baralhos para uma revisão rápida (+${MISSION_MIXED_CONFIG.rewardXP} XP e +${MISSION_MIXED_CONFIG.rewardCoins} moedas).`}
+                </p>
+                <Button
+                  variant={dailyMissions.expressBlocked ? 'secondary' : 'primary'}
+                  size="sm"
                   disabled={dailyMissions.expressBlocked}
                   onClick={() => navigate('/study/mission-mixed')}
-                  className={`p-2.5 rounded-2xl border text-left space-y-1 transition-all ${
-                    dailyMissions.expressBlocked
-                      ? 'border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/60 opacity-65 cursor-not-allowed'
-                      : 'border-[#55A8FF]/40 bg-[#E7F2FF]/70 dark:bg-blue-950/40 active:scale-95 cursor-pointer'
-                  }`}
+                  className="w-full !py-2 text-xs font-heading font-extrabold"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    {dailyMissions.mixedDone ? (
-                      <CheckCircle2 size={14} className="text-[#32C875]" />
-                    ) : dailyMissions.expressBlocked ? (
-                      <Lock size={13} className="text-slate-400" />
-                    ) : (
-                      <Zap size={14} className="text-[#1769D5] dark:text-[#55A8FF]" />
-                    )}
-                    <span className="text-[10px] font-heading font-extrabold text-[#1769D5] dark:text-[#55A8FF]">
-                      {dailyMissions.mixedDone ? 'Concluída' : dailyMissions.expressBlocked ? 'Amanhã' : `+${MISSION_MIXED_CONFIG.rewardXP} XP`}
-                    </span>
-                  </div>
-                  <div className="text-xs font-heading font-extrabold text-[#15345B] dark:text-white leading-tight">
-                    Missão Express
-                  </div>
-                  <div className="text-[10px] text-[#55708F] dark:text-slate-400">
-                    {dailyMissions.expressBlocked && !dailyMissions.mixedDone
-                      ? 'Indisponível hoje'
-                      : `${missionMixedCardsCount} cards misturados`}
-                  </div>
-                </button>
+                  {dailyMissions.mixedDone ? (
+                    <>
+                      <CheckCircle2 size={14} /> Missão Concluída Hoje
+                    </>
+                  ) : dailyMissions.expressBlocked ? (
+                    <>
+                      <Lock size={13} /> Disponível Amanhã
+                    </>
+                  ) : (
+                    <>
+                      <Zap size={14} /> Iniciar Missão Express
+                    </>
+                  )}
+                </Button>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => navigate('/study/all')}
-                  className="p-2.5 rounded-2xl border border-[#103B8F]/30 text-white text-left space-y-1 active:scale-95 transition-transform cursor-pointer"
-                  style={{ background: 'linear-gradient(135deg, #1769D5 0%, #103B8F 100%)' }}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <Flame size={14} className="text-[#FFB52E]" />
-                    <span className="text-[10px] font-heading font-extrabold text-[#FFB52E]">
+              {/* Revisão Total (Mobile — bloco dedicado abaixo das missões diárias) */}
+              <button
+                type="button"
+                onClick={() => navigate('/study/all')}
+                className="w-full p-3 rounded-2xl border border-[#103B8F]/30 text-white text-left flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer shadow-[0_3px_0_#0A2661]"
+                style={{ background: 'linear-gradient(135deg, #1769D5 0%, #103B8F 100%)' }}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <Flame size={14} className="text-[#FFB52E] shrink-0" />
+                    <span className="text-xs font-heading font-extrabold leading-tight">
+                      Revisão Total
+                    </span>
+                    <span className="text-[10px] font-heading font-extrabold px-1.5 py-0.2 rounded-md bg-white/15 text-[#FFB52E]">
                       XP/card
                     </span>
                   </div>
-                  <div className="text-xs font-heading font-extrabold leading-tight">
-                    Revisão Total
-                  </div>
-                  <div className="text-[10px] text-blue-100/90">
-                    De 20 em 20 ({totalDue > 0 ? `${totalDue} pend.` : `${totalCardsAllDecks}`})
-                  </div>
-                </button>
-              </div>
+                  <p className="text-[11px] text-blue-100/90 leading-snug truncate">
+                    Sessões de 20 em 20 cards • {totalDue > 0 ? `${totalDue} pendentes` : `${totalCardsAllDecks} disponíveis`}
+                  </p>
+                </div>
+                <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <ArrowRight size={16} className="text-white" />
+                </span>
+              </button>
             </div>
           ) : (
             <Button
