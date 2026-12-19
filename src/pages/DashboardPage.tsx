@@ -10,7 +10,7 @@ import {
   Plus, FileUp, LayoutGrid, List, 
   Sparkles, Calendar, Trophy, Volume2, 
   Flame, Target, ArrowRight, Globe, Users,
-  ArrowUpDown, Medal
+  ArrowUpDown, Medal, Zap, CheckCircle2, Layers
 } from 'lucide-react'
 import { StudyHeatmap } from '../components/dashboard/StudyHeatmap'
 import { reviewService } from '../services/review.service'
@@ -21,6 +21,12 @@ import { wordsOfTheDayService, INITIAL_WORDS_OF_THE_DAY, type WordOfTheDay } fro
 import { GLOBAL_RANKING_MOCK, CLASS_RANKING_MOCK } from '../mockData'
 import { getAcademicLevel } from '../lib/academicLevels'
 import { useSpeech } from '../hooks/useSpeech'
+import {
+  MISSION_COMPLETE_CONFIG,
+  MISSION_MIXED_CONFIG,
+  getDailyMissionStatus,
+  type DailyMissionStatus,
+} from '../lib/studyModes'
 
 const AVATARS: Record<string, string> = {
   avatar_1: '🦊', avatar_2: '🐨', avatar_3: '🦁',
@@ -49,6 +55,20 @@ export function DashboardPage() {
 
   // Palavra do Dia
   const [wordOfTheDay, setWordOfTheDay] = useState<WordOfTheDay>(INITIAL_WORDS_OF_THE_DAY[0])
+  const [dailyMissions, setDailyMissions] = useState<DailyMissionStatus>(() =>
+    getDailyMissionStatus(user?.id)
+  )
+
+  useEffect(() => {
+    const syncMissions = () => setDailyMissions(getDailyMissionStatus(user?.id))
+    syncMissions()
+    window.addEventListener('auraup_missions_updated', syncMissions)
+    window.addEventListener('focus', syncMissions)
+    return () => {
+      window.removeEventListener('auraup_missions_updated', syncMissions)
+      window.removeEventListener('focus', syncMissions)
+    }
+  }, [user?.id])
 
   useEffect(() => {
     const updateWord = () => {
@@ -327,6 +347,13 @@ export function DashboardPage() {
   }
 
   const totalDue = Object.values(statsMap || {}).reduce((a, s) => a + (s?.due || 0), 0)
+  const decksWithCards = decks.filter(d => (statsMap[d.id]?.total || 0) > 0)
+  const totalCardsAllDecks = decks.reduce((acc, d) => acc + (statsMap[d.id]?.total || 0), 0)
+  const missionCompleteCardsCount = decksWithCards.reduce(
+    (acc, d) => acc + Math.min(MISSION_COMPLETE_CONFIG.maxPerDeck, statsMap[d.id]?.total || 0),
+    0
+  )
+  const missionMixedCardsCount = Math.min(MISSION_MIXED_CONFIG.targetCards, totalCardsAllDecks)
 
   const sortedDecks = [...decks].sort((a, b) => {
     const statsA = statsMap[a.id]
@@ -349,73 +376,119 @@ export function DashboardPage() {
       {/* 📱 VERSÃO EXCLUSIVA MOBILE / PWA (< 768px)                                */}
       {/* ========================================================================== */}
       <div className="block md:hidden space-y-3.5 w-full max-w-full">
-        {/* Card de Missão Diária (Limpo, Moderno e Direto ao Ponto) */}
-        <section className="card-3d p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs space-y-3">
+        {/* Card de Missões Principais Diárias (Mobile — Padrão AuraUP design.md) */}
+        <section className="card-3d p-3.5 sm:p-4 rounded-2xl border border-[#55A8FF]/30 dark:border-slate-700 bg-gradient-to-br from-white to-[#F2F8FF] dark:from-slate-800 dark:to-slate-900 shadow-[0_5px_0_rgba(16,59,143,0.08)] space-y-3">
           {/* Top: Saudação com Nome e Nível */}
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-2">
-            <h1 className="text-sm sm:text-base font-heading font-bold text-slate-800 dark:text-white truncate">
-              Olá, <span className="text-blue-600 dark:text-blue-400">{user?.nickname || user?.name?.split(' ')[0] || 'Estudante'}</span>! 👋
+            <h1 className="text-sm sm:text-base font-heading font-extrabold text-[#15345B] dark:text-white truncate">
+              Olá, <span className="text-[#1769D5] dark:text-[#55A8FF]">{user?.nickname || user?.name?.split(' ')[0] || 'Estudante'}</span>! 👋
             </h1>
-            <span className="inline-flex items-center gap-1 text-[10px] font-heading font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-900 px-2 py-0.5 rounded-md shadow-2xs shrink-0">
+            <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold text-[#1769D5] dark:text-blue-300 bg-[#E7F2FF] dark:bg-blue-950/60 border border-[#55A8FF]/40 dark:border-blue-900 px-2 py-0.5 rounded-lg shadow-2xs shrink-0">
               🛡️ Nível {level}
             </span>
           </div>
 
-          {/* Status da Meta Diária */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 border ${
-              totalDue > 0 
-                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border-amber-200/80 dark:border-amber-800/80' 
-                : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800/80'
-            }`}>
-              {totalDue > 0 ? '🎯' : '🏆'}
-            </div>
-            
-            <div className="min-w-0 flex-1">
-              <span className="text-[10px] font-heading font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block leading-tight">
-                {totalDue > 0 ? 'Meta de Hoje' : 'Status dos Estudos'}
-              </span>
-              <h2 className="text-xs sm:text-sm font-heading font-extrabold text-slate-800 dark:text-white truncate">
-                {totalDue > 0 ? `${totalDue} ${totalDue === 1 ? 'card pendente' : 'cards pendentes'}` : 'Tudo em dia por aqui! ✨'}
-              </h2>
-            </div>
-          </div>
-
           {/* Barra de Progresso do Nível */}
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-semibold text-[#55708F] dark:text-slate-400">
               <span>Progresso do Nível</span>
-              <span className="font-semibold text-amber-600 dark:text-amber-400">
+              <span className="font-heading font-extrabold text-[#FF9800]">
                 Faltam {xpForNextLevel} XP ⭐
               </span>
             </div>
-            <div className="w-full h-1.5 sm:h-2 bg-slate-100 dark:bg-slate-700/80 rounded-full overflow-hidden p-0.5 border border-slate-200/60 dark:border-slate-600/80">
+            <div className="w-full h-2 bg-slate-100 dark:bg-slate-700/80 rounded-full overflow-hidden p-0.5 border border-slate-200/60 dark:border-slate-600/80">
               <div 
-                className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full transition-all duration-500"
-                style={{ width: `${Math.max(6, progressToNextLevel)}%` }}
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${Math.max(6, progressToNextLevel)}%`,
+                  background: 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)',
+                }}
               />
             </div>
           </div>
 
-          {/* Botão de Ação Primário Direto */}
-          {totalDue > 0 ? (
-            <Button 
-              variant="orange" 
-              size="md" 
-              onClick={() => navigate('/study/all')}
-              className="w-full !py-2 text-xs font-heading font-bold shadow-xs active:scale-95 transition-transform"
-            >
-              <Flame size={14} className="fill-white shrink-0" />
-              Começar Revisão Diária ({totalDue})
-            </Button>
+          {totalCardsAllDecks > 0 ? (
+            <div className="space-y-2.5">
+              {/* Missão Completa Diária (Mobile) */}
+              <div className="p-3 rounded-2xl border border-[#FF9800]/35 bg-gradient-to-br from-amber-50/90 to-white dark:from-amber-950/30 dark:to-slate-900 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                    <Trophy size={12} className="text-[#FF9800]" /> Missão Completa
+                  </span>
+                  {dailyMissions.completeDone ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-heading font-extrabold text-[#32C875]">
+                      <CheckCircle2 size={12} /> Concluída
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-heading font-extrabold px-2 py-0.5 rounded-lg bg-[#FF9800] text-white">
+                      +{MISSION_COMPLETE_CONFIG.rewardXP} XP
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#55708F] dark:text-slate-300 leading-snug">
+                  Até 20 cards de cada baralho ({missionCompleteCardsCount} cards em {decksWithCards.length}{' '}
+                  {decksWithCards.length === 1 ? 'baralho' : 'baralhos'}). Pontua ao concluir tudo.
+                </p>
+                <Button
+                  variant="orange"
+                  size="sm"
+                  onClick={() => navigate('/study/mission-complete')}
+                  className="w-full !py-2 text-xs font-heading font-extrabold"
+                >
+                  <Trophy size={14} /> {dailyMissions.completeDone ? 'Treinar Novamente' : 'Iniciar Missão Completa'}
+                </Button>
+              </div>
+
+              {/* Missão Express + Revisão Total lado a lado no Mobile */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate('/study/mission-mixed')}
+                  className="p-2.5 rounded-2xl border border-[#55A8FF]/40 bg-[#E7F2FF]/70 dark:bg-blue-950/40 text-left space-y-1 active:scale-95 transition-transform cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <Zap size={14} className="text-[#1769D5] dark:text-[#55A8FF]" />
+                    <span className="text-[10px] font-heading font-extrabold text-[#1769D5] dark:text-[#55A8FF]">
+                      {dailyMissions.mixedDone ? '✅ Feita' : `+${MISSION_MIXED_CONFIG.rewardXP} XP`}
+                    </span>
+                  </div>
+                  <div className="text-xs font-heading font-extrabold text-[#15345B] dark:text-white leading-tight">
+                    Missão Express
+                  </div>
+                  <div className="text-[10px] text-[#55708F] dark:text-slate-400">
+                    {missionMixedCardsCount} cards misturados
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigate('/study/all')}
+                  className="p-2.5 rounded-2xl border border-[#103B8F]/30 text-white text-left space-y-1 active:scale-95 transition-transform cursor-pointer"
+                  style={{ background: 'linear-gradient(135deg, #1769D5 0%, #103B8F 100%)' }}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <Flame size={14} className="text-[#FFB52E]" />
+                    <span className="text-[10px] font-heading font-extrabold text-[#FFB52E]">
+                      XP/card
+                    </span>
+                  </div>
+                  <div className="text-xs font-heading font-extrabold leading-tight">
+                    Revisão Total
+                  </div>
+                  <div className="text-[10px] text-blue-100/90">
+                    De 20 em 20 ({totalDue > 0 ? `${totalDue} pend.` : `${totalCardsAllDecks}`})
+                  </div>
+                </button>
+              </div>
+            </div>
           ) : (
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setMobileTab('decks')}
-              className="w-full !py-1.5 text-xs font-heading font-semibold"
+              onClick={() => navigate('/store')}
+              className="w-full !py-2 text-xs font-heading font-semibold"
             >
-              Ver Coleção de Baralhos 📚
+              Explorar Loja de Decks ✨
             </Button>
           )}
         </section>
@@ -868,63 +941,156 @@ export function DashboardPage() {
       {/* -------------------------------------------------------------------------- */}
       {/* 2. MISSÃO DO DIA (Daily Goal Card)                                        */}
       {/* -------------------------------------------------------------------------- */}
-      <section className="card-3d p-6 border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/20 relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-5">
-          <div className="flex items-center gap-4 text-center sm:text-left">
-            <div className="w-11 h-11 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-              {totalDue > 0 ? <Target size={22} /> : <Trophy size={22} />}
+      {/* 2. MISSÕES PRINCIPAIS DIÁRIAS (TOPO — Padrão AuraUP design.md)            */}
+      {/* -------------------------------------------------------------------------- */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="flex items-center gap-2">
+            <span
+              className="w-7 h-7 rounded-xl text-white flex items-center justify-center shadow-[0_3px_0_#C26D00]"
+              style={{ background: 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)' }}
+            >
+              <Target size={15} />
+            </span>
+            <h2 className="text-base sm:text-lg font-heading font-extrabold text-[#15345B] dark:text-white tracking-tight">
+              Missões Principais de Hoje
+            </h2>
+          </div>
+          <span className="text-xs font-heading font-semibold text-[#55708F] dark:text-slate-400">
+            Cumpra 100% da missão para resgatar o bônus diário 🏆
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          {/* MISSÃO 1: MISSÃO COMPLETA DIÁRIA (Principal — Maior Recompensa) */}
+          <div className="lg:col-span-7 card-3d p-5 sm:p-6 rounded-3xl border-2 border-[#FF9800]/35 dark:border-amber-800/70 bg-gradient-to-br from-white via-[#FFFBF2] to-amber-50/70 dark:from-slate-800 dark:to-amber-950/25 shadow-[0_8px_0_rgba(255,152,0,0.10),0_18px_35px_rgba(16,59,143,0.08)] flex flex-col justify-between gap-4 relative overflow-hidden">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div
+                  className="w-12 h-12 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-[0_4px_0_#C26D00]"
+                  style={{ background: 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)' }}
+                >
+                  <Trophy size={24} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <span className="text-[11px] font-heading font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-lg bg-[#FF9800]/15 text-amber-800 dark:text-amber-300 border border-[#FF9800]/30">
+                      🏆 Missão Principal
+                    </span>
+                    {dailyMissions.completeDone ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-heading font-extrabold px-2.5 py-0.5 rounded-lg bg-[#32C875]/15 text-emerald-700 dark:text-emerald-300 border border-[#32C875]/40">
+                        <CheckCircle2 size={12} /> Concluída Hoje
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-heading font-black px-2.5 py-0.5 rounded-lg text-white shadow-2xs" style={{ background: 'linear-gradient(135deg, #FFB52E 0%, #FF9800 100%)' }}>
+                        +{MISSION_COMPLETE_CONFIG.rewardXP} XP • +{MISSION_COMPLETE_CONFIG.rewardCoins} 🟡
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-heading font-extrabold text-[#15345B] dark:text-white leading-snug">
+                    Missão Completa Diária
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1 leading-relaxed">
+                    Revise <strong className="text-[#15345B] dark:text-white">até 20 cards de cada baralho</strong> da sua coleção.
+                    A recompensa máxima é liberada ao <strong className="text-amber-700 dark:text-amber-300">cumprir tudo</strong>!
+                  </p>
+                </div>
+              </div>
             </div>
-            <div>
-              <div className="flex items-center justify-center sm:justify-start gap-2 mb-1">
-                <span className="bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs font-heading font-semibold px-2.5 py-0.5 rounded-md">
-                  {totalDue > 0 ? '🎯 Missão de Hoje' : '🏆 Missão Cumprida'}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-amber-200/60 dark:border-amber-900/50">
+              <div className="flex items-center gap-3 text-xs font-heading font-bold text-[#55708F] dark:text-slate-300">
+                <span className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900/70 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-slate-700">
+                  <Layers size={13} className="text-[#FF9800]" />
+                  <strong className="text-[#15345B] dark:text-white">{decksWithCards.length}</strong>{' '}
+                  {decksWithCards.length === 1 ? 'baralho' : 'baralhos'}
                 </span>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <span className="font-semibold">+10 XP</span> por acerto
+                <span className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900/70 px-2.5 py-1 rounded-xl border border-amber-200/70 dark:border-slate-700">
+                  <Target size={13} className="text-[#1769D5] dark:text-[#55A8FF]" />
+                  <strong className="text-[#15345B] dark:text-white">{missionCompleteCardsCount}</strong> cards no total
                 </span>
               </div>
-              <h2 className="text-lg sm:text-xl font-heading font-semibold text-slate-800 dark:text-white">
-                {totalDue > 0 ? (
-                  <span>
-                    <span className="text-amber-600 dark:text-amber-400 font-bold">{totalDue} cards</span> precisam de revisão agora
-                  </span>
-                ) : (
-                  <span>Nenhum card pendente por hoje!</span>
-                )}
-              </h2>
-              <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm font-normal mt-0.5">
-                {totalDue > 0 ? (
-                  <span>
-                    Complete sua meta diária de <span className="text-slate-700 dark:text-slate-200 font-medium">repetição espaçada</span> e mantenha seu <span className="text-amber-600 dark:text-amber-400 font-medium">streak ativo</span>! 🔥
-                  </span>
-                ) : (
-                  <span>
-                    Você está invicto(a)! Aproveite para adicionar novos baralhos ou praticar vocabulário.
-                  </span>
-                )}
-              </p>
+
+              {totalCardsAllDecks > 0 ? (
+                <Button
+                  variant="orange"
+                  size="md"
+                  onClick={() => navigate('/study/mission-complete')}
+                  className="shrink-0 w-full sm:w-auto"
+                >
+                  {dailyMissions.completeDone ? 'Refazer Missão Completa 🔁' : 'Começar Missão Completa 🔥'}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => navigate('/store')}
+                  className="shrink-0 w-full sm:w-auto"
+                >
+                  Explorar Loja ✨
+                </Button>
+              )}
             </div>
           </div>
 
-          {totalDue > 0 ? (
-            <Button 
-              variant="orange" 
-              size="md" 
-              onClick={() => navigate('/study/all')}
-              className="shrink-0 w-full sm:w-auto"
-            >
-              Começar Missão Diária 🔥
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => navigate('/store')}
-              className="shrink-0 w-full sm:w-auto"
-            >
-              Explorar Loja de Decks ✨
-            </Button>
-          )}
+          {/* MISSÃO 2: MISSÃO EXPRESS (20 CARDS MISTURADOS — Menor XP) */}
+          <div className="lg:col-span-5 card-3d p-5 sm:p-6 rounded-3xl border-2 border-[#55A8FF]/35 dark:border-blue-800/70 bg-gradient-to-br from-white via-[#F2F8FF] to-[#E7F2FF]/80 dark:from-slate-800 dark:to-blue-950/30 shadow-[0_8px_0_rgba(16,59,143,0.08),0_18px_35px_rgba(16,59,143,0.08)] flex flex-col justify-between gap-4 relative overflow-hidden">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className="w-12 h-12 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-[0_4px_0_#103B8F]"
+                style={{ background: 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)' }}
+              >
+                <Zap size={24} className="fill-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap mb-1">
+                  <span className="text-[11px] font-heading font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-lg bg-[#E7F2FF] dark:bg-blue-950/60 text-[#1769D5] dark:text-[#55A8FF] border border-[#55A8FF]/35">
+                    ⚡ Rápida
+                  </span>
+                  {dailyMissions.mixedDone ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-heading font-extrabold px-2.5 py-0.5 rounded-lg bg-[#32C875]/15 text-emerald-700 dark:text-emerald-300 border border-[#32C875]/40">
+                      <CheckCircle2 size={12} /> Concluída Hoje
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-heading font-black px-2.5 py-0.5 rounded-lg text-white shadow-2xs" style={{ background: 'linear-gradient(135deg, #55A8FF 0%, #1769D5 100%)' }}>
+                      +{MISSION_MIXED_CONFIG.rewardXP} XP • +{MISSION_MIXED_CONFIG.rewardCoins} 🟡
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-lg sm:text-xl font-heading font-extrabold text-[#15345B] dark:text-white leading-snug">
+                  Missão Express
+                </h3>
+                <p className="text-xs sm:text-sm text-[#55708F] dark:text-slate-300 mt-1 leading-relaxed">
+                  <strong className="text-[#15345B] dark:text-white">{missionMixedCardsCount} cards misturados</strong> de todos os seus baralhos para manter o ritmo em poucos minutos.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#55A8FF]/20 dark:border-blue-900/50">
+              <span className="text-xs font-heading font-bold text-[#55708F] dark:text-slate-300">
+                🎯 {missionMixedCardsCount} cards
+              </span>
+
+              {totalCardsAllDecks > 0 ? (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => navigate('/study/mission-mixed')}
+                  className="shrink-0"
+                >
+                  {dailyMissions.mixedDone ? 'Treinar Misturado 🔁' : 'Iniciar Express ⚡'}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate('/store')}
+                >
+                  Loja ✨
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1027,15 +1193,28 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="col-span-2 card-3d p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center justify-between shadow-xs">
-            <div>
-              <div className="text-xs font-medium opacity-90">Pronto para praticar?</div>
-              <div className="text-base sm:text-lg font-heading font-semibold">Revisão Rápida Geral</div>
+          <div
+            className="col-span-2 card-3d p-5 rounded-3xl text-white flex items-center justify-between gap-3 shadow-[0_8px_0_rgba(16,59,143,0.18)] border border-[#55A8FF]/30"
+            style={{ background: 'linear-gradient(135deg, #1769D5 0%, #103B8F 100%)' }}
+          >
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-heading font-extrabold uppercase tracking-wider text-[#FFB52E] mb-0.5">
+                <Flame size={12} className="fill-[#FFB52E]" /> De 20 em 20 • XP por card
+              </div>
+              <div className="text-base sm:text-lg font-heading font-extrabold leading-tight">
+                Revisão Total
+              </div>
+              <div className="text-[11px] text-blue-100/90 mt-0.5">
+                {totalDue > 0
+                  ? `${totalDue} ${totalDue === 1 ? 'card pendente' : 'cards pendentes'} para revisar`
+                  : `${totalCardsAllDecks} cards disponíveis para revisão livre`}
+              </div>
             </div>
             <Button 
               variant="orange" 
               size="sm" 
               onClick={() => navigate('/study/all')}
+              className="shrink-0"
             >
               Iniciar <ArrowRight size={14} />
             </Button>
