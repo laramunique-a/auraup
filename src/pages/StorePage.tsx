@@ -5,7 +5,7 @@ import { useDecks } from '../hooks/useDecks'
 import { Button } from '../components/ui/Button'
 import {
   Coins, Sparkles, Star, ShoppingCart, Check, Layers, BookOpen, Plus,
-  Search, X, ArrowUpDown, ChevronDown, GraduationCap, LayoutGrid, List, Filter
+  Search, X, ArrowUpDown, ChevronDown, GraduationCap, LayoutGrid, List
 } from 'lucide-react'
 import { Toast, useToast } from '../components/ui/Toast'
 import { PageHeader } from '../components/common/PageHeader'
@@ -33,10 +33,9 @@ export function StorePage() {
   // Filtros, ordenação e modo de visualização da Loja
   const [searchQuery, setSearchQuery] = useState('')
   const [levelFilter, setLevelFilter] = useState<string>('all')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'available' | 'claimed'>('all')
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'za' | 'cards_desc'>('recent')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
-  const [openDropdown, setOpenDropdown] = useState<'level' | 'status' | 'sort' | null>(null)
+  const [openDropdown, setOpenDropdown] = useState<'level' | 'sort' | null>(null)
 
   useEffect(() => {
     async function loadStoreDecks() {
@@ -120,13 +119,9 @@ export function StorePage() {
     const filtered = visibleOfficialDecks.filter(deck => {
       const deckLvl = (deck.level || deck.category || 'Todos').trim() || 'Todos'
 
-      if (levelFilter !== 'all' && deckLvl.toLowerCase() !== levelFilter.toLowerCase()) {
+      if (isAdmin && levelFilter !== 'all' && deckLvl.toLowerCase() !== levelFilter.toLowerCase()) {
         return false
       }
-
-      const claimed = claimedDeckIds.has(deck.id) || userDeckNames.has(deck.name.toLowerCase().trim())
-      if (statusFilter === 'available' && claimed) return false
-      if (statusFilter === 'claimed' && !claimed) return false
 
       if (query !== '') {
         const nameMatch = normalizeSearchText(deck.name).includes(query)
@@ -157,18 +152,16 @@ export function StorePage() {
       if (timeB !== timeA) return timeB - timeA
       return a.name.localeCompare(b.name, 'pt-BR', { numeric: true, sensitivity: 'base' })
     })
-  }, [visibleOfficialDecks, searchQuery, levelFilter, statusFilter, sortBy, claimedDeckIds, userDeckNames])
+  }, [visibleOfficialDecks, searchQuery, levelFilter, sortBy, isAdmin])
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
-    levelFilter !== 'all' ||
-    statusFilter !== 'all' ||
+    (isAdmin && levelFilter !== 'all') ||
     sortBy !== 'recent'
 
   const clearFilters = () => {
     setSearchQuery('')
     setLevelFilter('all')
-    setStatusFilter('all')
     setSortBy('recent')
   }
 
@@ -244,8 +237,8 @@ export function StorePage() {
 
               {/* Filtros, Ordenação e Toggle Grade/Lista */}
               <div className="flex flex-wrap items-center gap-2 relative z-40">
-                {/* Filtro por Nível (quando houver mais de 1 nível disponível) */}
-                {availableLevels.length > 1 && (
+                {/* Filtro por Nível (apenas para Admin) */}
+                {isAdmin && availableLevels.length > 1 && (
                   <div className="relative">
                     <button
                       type="button"
@@ -300,53 +293,6 @@ export function StorePage() {
                     )}
                   </div>
                 )}
-
-                {/* Filtro por Status (Todos / Disponíveis / Já Adicionados) */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setOpenDropdown(openDropdown === 'status' ? null : 'status')}
-                    className={`h-9 px-3 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer ${
-                      statusFilter !== 'all'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
-                    }`}
-                    title="Filtrar por Status"
-                  >
-                    <Filter size={13} className={statusFilter !== 'all' ? 'text-emerald-600 dark:text-emerald-400 shrink-0' : 'text-slate-400 shrink-0'} />
-                    <span>
-                      {statusFilter === 'all' ? 'Status: Todos' : statusFilter === 'available' ? 'Disponíveis' : 'Já adicionados'}
-                    </span>
-                    <ChevronDown size={13} className={`text-slate-400 transition-transform shrink-0 ${openDropdown === 'status' ? 'rotate-180' : ''}`} />
-                  </button>
-
-                  {openDropdown === 'status' && (
-                    <div className="absolute top-full left-0 mt-1.5 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-50 py-1 overflow-hidden">
-                      <div className="px-3 py-1.5 text-[10px] uppercase font-bold tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-700/60">
-                        Status na Coleção
-                      </div>
-                      {[
-                        { id: 'all' as const, label: 'Todos os baralhos' },
-                        { id: 'available' as const, label: 'Disponíveis para baixar' },
-                        { id: 'claimed' as const, label: 'Já adicionados' },
-                      ].map(opt => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => { setStatusFilter(opt.id); setOpenDropdown(null) }}
-                          className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
-                            statusFilter === opt.id
-                              ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-semibold'
-                              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
-                          }`}
-                        >
-                          <span>{opt.label}</span>
-                          {statusFilter === opt.id && <Check size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
 
                 {/* Ordenação (Adicionados recentemente, A-Z, Z-A, Mais cards) */}
                 <div className="relative">
