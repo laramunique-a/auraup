@@ -909,7 +909,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
   const [scheduleTeacherFilter, setScheduleTeacherFilter] = useState<string>('all')
   const [scheduleAcademicFilter, setScheduleAcademicFilter] = useState<string>('all')
   const [openTransferAfterCreate, setOpenTransferAfterCreate] = useState<boolean>(false)
-  const [transferTargetTurma, setTransferTargetTurma] = useState<any>(null)
+  const [transferTargetTurmaId, setTransferTargetTurmaId] = useState<string>('')
   const [transferSourceFilter, setTransferSourceFilter] = useState<string>('all')
   const [transferSearchQuery, setTransferSearchQuery] = useState<string>('')
   const [transferSelectedIds, setTransferSelectedIds] = useState<string[]>([])
@@ -990,9 +990,23 @@ function saveLocalAdminLevels(levelsList: any[]) {
     setActiveModal('addLevel')
   }
 
-  function openTransferStudentsModal(turma: any) {
-    setTransferTargetTurma(turma)
-    setTransferSourceFilter('all')
+  const transferTargetTurma = useMemo(
+    () => levels.find(l => l.id === transferTargetTurmaId) || null,
+    [levels, transferTargetTurmaId]
+  )
+
+  function openTransferStudentsModal(turma: any, mode: 'auto' | 'as_destination' = 'auto') {
+    const studentsInClicked = allStudents.filter(
+      s => s.level_id === turma.id || s.level?.id === turma.id
+    )
+    if (mode === 'as_destination' || studentsInClicked.length === 0) {
+      setTransferTargetTurmaId(turma.id)
+      setTransferSourceFilter('all')
+    } else {
+      // Turma clicada já possui alunos -> abre como Origem e deixa o admin escolher o Destino
+      setTransferSourceFilter(turma.id)
+      setTransferTargetTurmaId('')
+    }
     setTransferSearchQuery('')
     setTransferSelectedIds([])
     setActiveModal('transferStudents')
@@ -1071,7 +1085,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
         'success'
       )
       setActiveModal(null)
-      setTransferTargetTurma(null)
+      setTransferTargetTurmaId('')
       setTransferSelectedIds([])
       await loadUsers()
     } catch (err) {
@@ -1207,7 +1221,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
       setNewLevelEndTime('')
       if (openTransferAfterCreate) {
         setOpenTransferAfterCreate(false)
-        openTransferStudentsModal(newLvl)
+        openTransferStudentsModal(newLvl, 'as_destination')
       } else {
         setActiveModal(null)
       }
@@ -1296,7 +1310,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
           teacher_name: teacher,
           schedule_days: scheduleDays,
           schedule_time: scheduleTime,
-        })
+        }, 'as_destination')
       } else {
         setActiveModal(null)
       }
@@ -1613,15 +1627,14 @@ function saveLocalAdminLevels(levelsList: any[]) {
     levelSearchQuery.trim() !== '' ||
     levelAcademicFilter !== 'all'
 
-  // Alunos elegíveis para transferência (não pertencem ainda à turma de destino)
+  // Alunos elegíveis para transferência (exclui apenas quem já está na turma de destino escolhida)
   const transferCandidateStudents = useMemo(() => {
-    if (!transferTargetTurma) return []
     const query = normalizeSearchText(transferSearchQuery)
 
     return allStudents
       .filter(s => {
         const currentTurmaId = s.level_id || s.level?.id || 'sem_turma'
-        if (currentTurmaId === transferTargetTurma.id) return false
+        if (transferTargetTurmaId && currentTurmaId === transferTargetTurmaId) return false
 
         if (transferSourceFilter !== 'all' && currentTurmaId !== transferSourceFilter) {
           return false
@@ -1638,7 +1651,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
       .sort((a, b) =>
         getStudentDisplayName(a).localeCompare(getStudentDisplayName(b), 'pt-BR', { sensitivity: 'base' })
       )
-  }, [allStudents, transferTargetTurma, transferSourceFilter, transferSearchQuery])
+  }, [allStudents, transferTargetTurmaId, transferSourceFilter, transferSearchQuery])
 
   // Agrupamento em cascata de Turmas por Nível Pedagógico
   const levelsGroupedByAcademicLevel = useMemo(() => {
@@ -5306,16 +5319,16 @@ function saveLocalAdminLevels(levelsList: any[]) {
         </div>
       </Modal>
 
-      {/* Modal: Transferir Alunos Existentes para uma Turma (100% seguro) */}
+      {/* Modal: Transferir Alunos Existentes entre Turmas (100% seguro) */}
       <Modal
         open={activeModal === 'transferStudents'}
         onClose={() => {
           if (transferringStudents) return
           setActiveModal(null)
-          setTransferTargetTurma(null)
+          setTransferTargetTurmaId('')
           setTransferSelectedIds([])
         }}
-        title="🔄 Transferir Alunos para a Turma"
+        title="🔄 Transferir Alunos entre Turmas"
         footer={
           <div className="w-full flex items-center justify-between gap-2">
             <span className="text-xs font-heading font-semibold text-slate-600 dark:text-slate-300">
@@ -5328,7 +5341,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
                 size="md"
                 onClick={() => {
                   setActiveModal(null)
-                  setTransferTargetTurma(null)
+                  setTransferTargetTurmaId('')
                   setTransferSelectedIds([])
                 }}
                 disabled={transferringStudents}
@@ -5339,7 +5352,7 @@ function saveLocalAdminLevels(levelsList: any[]) {
                 variant="primary"
                 size="md"
                 loading={transferringStudents}
-                disabled={transferSelectedIds.length === 0}
+                disabled={!transferTargetTurma || transferSelectedIds.length === 0}
                 onClick={handleTransferStudents}
               >
                 <ArrowRightLeft size={15} /> Confirmar Transferência
@@ -5348,174 +5361,203 @@ function saveLocalAdminLevels(levelsList: any[]) {
           </div>
         }
       >
-        {transferTargetTurma && (
-          <div className="space-y-3.5 py-1">
-            {/* Resumo da Turma de Destino */}
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center gap-3">
-              <div
-                className="w-3 h-10 rounded-md shrink-0"
-                style={{ backgroundColor: transferTargetTurma.color || '#2563EB' }}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] uppercase font-bold tracking-wider text-slate-400">
-                  Turma de Destino
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {transferTargetTurma.code && (
-                    <span className="text-xs font-black text-blue-600 dark:text-blue-400">
-                      {transferTargetTurma.code}
-                    </span>
-                  )}
-                  <span className="font-heading font-bold text-sm text-slate-900 dark:text-white truncate">
-                    {transferTargetTurma.name}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Nível: <strong>{getAcademicLevel(transferTargetTurma)}</strong>
-                  {transferTargetTurma.teacher_name && (
-                    <> • Prof. <strong>{transferTargetTurma.teacher_name}</strong></>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Garantia de Integridade dos Dados */}
-            <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex items-start gap-2.5">
-              <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <p className="text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed">
-                <strong>Transferência 100% segura:</strong> altera apenas a turma
-                {transferTargetTurma.teacher_name ? ` (e o professor para ${transferTargetTurma.teacher_name})` : ''} do aluno.
-                Login, senha, baralhos pessoais, cards, XP, moedas e ofensiva permanecem <strong>intactos</strong>.
-              </p>
-            </div>
-
-            {/* Filtros de Origem e Busca */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={transferSearchQuery}
-                  onChange={e => setTransferSearchQuery(e.target.value)}
-                  placeholder="Buscar aluno por nome ou e-mail..."
-                  className="w-full pl-8 pr-7 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:border-blue-600"
-                />
-                {transferSearchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setTransferSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-
+        <div className="space-y-3.5 py-1">
+          {/* Seleção clara: DE (Origem) -> PARA (Destino) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+            <div>
+              <label className="text-[11px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 block">
+                De (Turma de Origem)
+              </label>
               <select
                 value={transferSourceFilter}
                 onChange={e => setTransferSourceFilter(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 outline-none focus:border-blue-600 cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600 cursor-pointer"
               >
-                <option value="all">Origem: Todas as outras turmas</option>
+                <option value="all">Todas as outras turmas</option>
                 {levels
-                  .filter(l => l.id !== transferTargetTurma.id)
+                  .filter(l => l.id !== transferTargetTurmaId)
                   .map(l => (
                     <option key={l.id} value={l.id}>
-                      {l.code ? `${l.code} - ${l.name}` : l.name}
+                      {l.code ? `${l.code} · ${l.name}` : l.name} ({getAcademicLevel(l)})
                     </option>
                   ))}
                 <option value="sem_turma">Alunos sem turma</option>
               </select>
             </div>
 
-            {/* Seleção rápida */}
-            <div className="flex items-center justify-between text-xs px-0.5">
-              <span className="text-slate-500 dark:text-slate-400">
-                {transferCandidateStudents.length}{' '}
-                {transferCandidateStudents.length === 1 ? 'aluno disponível' : 'alunos disponíveis'}
-              </span>
-              <div className="flex items-center gap-3">
-                {transferCandidateStudents.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const visibleIds = transferCandidateStudents.map(s => s.id)
-                      setTransferSelectedIds(prev => Array.from(new Set([...prev, ...visibleIds])))
-                    }}
-                    className="font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  >
-                    Selecionar todos visíveis
-                  </button>
-                )}
-                {transferSelectedIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setTransferSelectedIds([])}
-                    className="font-heading font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                  >
-                    Limpar
-                  </button>
-                )}
-              </div>
+            <div>
+              <label className="text-[11px] uppercase font-bold tracking-wider text-blue-600 dark:text-blue-400 mb-1.5 block">
+                Para (Turma de Destino) *
+              </label>
+              <select
+                value={transferTargetTurmaId}
+                onChange={e => {
+                  const nextTargetId = e.target.value
+                  setTransferTargetTurmaId(nextTargetId)
+                  if (transferSourceFilter === nextTargetId) {
+                    setTransferSourceFilter('all')
+                  }
+                  setTransferSelectedIds(prev =>
+                    prev.filter(id => {
+                      const st = allStudents.find(u => u.id === id)
+                      return st && (st.level_id || st.level?.id) !== nextTargetId
+                    })
+                  )
+                }}
+                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border outline-none focus:border-blue-600 cursor-pointer ${
+                  !transferTargetTurmaId
+                    ? 'border-amber-400 dark:border-amber-600 bg-amber-50/50 dark:bg-amber-950/30 text-slate-800 dark:text-white'
+                    : 'border-blue-400 dark:border-blue-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+                }`}
+              >
+                <option value="">-- Selecione a turma de destino --</option>
+                {levels.map(l => (
+                  <option key={l.id} value={l.id}>
+                    {l.code ? `${l.code} · ${l.name}` : l.name} ({getAcademicLevel(l)})
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Lista de Alunos com Checkboxes */}
-            <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-              {transferCandidateStudents.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  Nenhum aluno encontrado com os filtros atuais.
-                </div>
-              ) : (
-                transferCandidateStudents.map(student => {
-                  const checked = transferSelectedIds.includes(student.id)
-                  const currentTurma = levels.find(l => l.id === (student.level_id || student.level?.id))
-                  return (
-                    <label
-                      key={student.id}
-                      className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                        checked
-                          ? 'bg-blue-50/70 dark:bg-blue-950/40'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setTransferSelectedIds(prev =>
-                              prev.includes(student.id)
-                                ? prev.filter(id => id !== student.id)
-                                : [...prev, student.id]
-                            )
-                          }
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-heading font-semibold text-xs sm:text-sm text-slate-800 dark:text-white truncate">
-                            {getStudentDisplayName(student)}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            {student.email}
-                          </div>
-                        </div>
-                      </div>
+            {transferTargetTurma && (
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 flex-wrap">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: transferTargetTurma.color || '#2563EB' }}
+                />
+                <span>
+                  Destino: <strong className="text-slate-900 dark:text-white">{transferTargetTurma.code ? `${transferTargetTurma.code} · ` : ''}{transferTargetTurma.name}</strong>
+                </span>
+                <span className="text-slate-400">•</span>
+                <span>Nível: <strong>{getAcademicLevel(transferTargetTurma)}</strong></span>
+                {transferTargetTurma.teacher_name && (
+                  <>
+                    <span className="text-slate-400">•</span>
+                    <span>Prof. <strong>{transferTargetTurma.teacher_name}</strong></span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
-                      <div className="text-right shrink-0">
-                        <span className="inline-block text-[10px] font-heading font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
-                          {currentTurma ? (currentTurma.code ? `${currentTurma.code} · ${currentTurma.name}` : currentTurma.name) : 'Sem turma'}
-                        </span>
-                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
-                          {student.xp || 0} XP
-                        </div>
-                      </div>
-                    </label>
-                  )
-                })
+          {/* Garantia de Integridade dos Dados */}
+          <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex items-start gap-2.5">
+            <ShieldCheck size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <p className="text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed">
+              <strong>Transferência 100% segura:</strong> altera apenas a turma
+              {transferTargetTurma?.teacher_name ? ` (e o professor para ${transferTargetTurma.teacher_name})` : ''} do aluno.
+              Login, senha, baralhos pessoais, cards, XP, moedas e ofensiva permanecem <strong>intactos</strong>.
+            </p>
+          </div>
+
+          {/* Busca por nome/e-mail */}
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={transferSearchQuery}
+              onChange={e => setTransferSearchQuery(e.target.value)}
+              placeholder="Buscar aluno por nome ou e-mail..."
+              className="w-full pl-8 pr-7 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:border-blue-600"
+            />
+            {transferSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setTransferSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+
+          {/* Seleção rápida */}
+          <div className="flex items-center justify-between text-xs px-0.5">
+            <span className="text-slate-500 dark:text-slate-400">
+              {transferCandidateStudents.length}{' '}
+              {transferCandidateStudents.length === 1 ? 'aluno disponível' : 'alunos disponíveis'}
+            </span>
+            <div className="flex items-center gap-3">
+              {transferCandidateStudents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const visibleIds = transferCandidateStudents.map(s => s.id)
+                    setTransferSelectedIds(prev => Array.from(new Set([...prev, ...visibleIds])))
+                  }}
+                  className="font-heading font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Selecionar todos visíveis
+                </button>
+              )}
+              {transferSelectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTransferSelectedIds([])}
+                  className="font-heading font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                >
+                  Limpar
+                </button>
               )}
             </div>
           </div>
-        )}
+
+          {/* Lista de Alunos com Checkboxes */}
+          <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+            {transferCandidateStudents.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                Nenhum aluno encontrado com os filtros atuais.
+              </div>
+            ) : (
+              transferCandidateStudents.map(student => {
+                const checked = transferSelectedIds.includes(student.id)
+                const currentTurma = levels.find(l => l.id === (student.level_id || student.level?.id))
+                return (
+                  <label
+                    key={student.id}
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-blue-50/70 dark:bg-blue-950/40'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setTransferSelectedIds(prev =>
+                            prev.includes(student.id)
+                              ? prev.filter(id => id !== student.id)
+                              : [...prev, student.id]
+                          )
+                        }
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-heading font-semibold text-xs sm:text-sm text-slate-800 dark:text-white truncate">
+                          {getStudentDisplayName(student)}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {student.email}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <span className="inline-block text-[10px] font-heading font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
+                        {currentTurma ? (currentTurma.code ? `${currentTurma.code} · ${currentTurma.name}` : currentTurma.name) : 'Sem turma'}
+                      </span>
+                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                        {student.xp || 0} XP
+                      </div>
+                    </div>
+                  </label>
+                )
+              })
+            )}
+          </div>
+        </div>
       </Modal>
 
       {/* Modal: Cadastrar Novo Nível Pedagógico */}
