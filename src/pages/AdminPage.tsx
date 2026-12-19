@@ -908,7 +908,6 @@ function saveLocalAdminLevels(levelsList: any[]) {
   const [expandedAcademicLevels, setExpandedAcademicLevels] = useState<Record<string, boolean>>({})
   const [scheduleTeacherFilter, setScheduleTeacherFilter] = useState<string>('all')
   const [scheduleAcademicFilter, setScheduleAcademicFilter] = useState<string>('all')
-  const [openTransferAfterCreate, setOpenTransferAfterCreate] = useState<boolean>(false)
   const [transferTargetTurmaId, setTransferTargetTurmaId] = useState<string>('')
   const [transferSourceFilter, setTransferSourceFilter] = useState<string>('all')
   const [transferSearchQuery, setTransferSearchQuery] = useState<string>('')
@@ -986,7 +985,6 @@ function saveLocalAdminLevels(levelsList: any[]) {
     setNewLevelScheduleDays([])
     setNewLevelStartTime('')
     setNewLevelEndTime('')
-    setOpenTransferAfterCreate(false)
     setActiveModal('addLevel')
   }
 
@@ -1213,18 +1211,13 @@ function saveLocalAdminLevels(levelsList: any[]) {
       })
       setLevels(list)
       show('Turma criada!', 'success')
+      setActiveModal(null)
       setNewLevelName('')
       setNewLevelXP(0)
       setNewLevelTeacherName('')
       setNewLevelScheduleDays([])
       setNewLevelStartTime('')
       setNewLevelEndTime('')
-      if (openTransferAfterCreate) {
-        setOpenTransferAfterCreate(false)
-        openTransferStudentsModal(newLvl, 'as_destination')
-      } else {
-        setActiveModal(null)
-      }
       return
     }
 
@@ -1293,27 +1286,14 @@ function saveLocalAdminLevels(levelsList: any[]) {
         })
       }
       show('Turma criada com sucesso!', 'success')
+      setActiveModal(null)
       setNewLevelName('')
       setNewLevelXP(0)
       setNewLevelTeacherName('')
       setNewLevelScheduleDays([])
       setNewLevelStartTime('')
       setNewLevelEndTime('')
-      await loadLevels()
-      if (openTransferAfterCreate && createdItem?.id) {
-        setOpenTransferAfterCreate(false)
-        openTransferStudentsModal({
-          ...createdItem,
-          code,
-          academic_level: acadLevel,
-          color,
-          teacher_name: teacher,
-          schedule_days: scheduleDays,
-          schedule_time: scheduleTime,
-        }, 'as_destination')
-      } else {
-        setActiveModal(null)
-      }
+      loadLevels()
     }
   }
 
@@ -5299,23 +5279,6 @@ function saveLocalAdminLevels(levelsList: any[]) {
               ))}
             </div>
           </div>
-
-          {!editingLevel && (
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={openTransferAfterCreate}
-                onChange={e => setOpenTransferAfterCreate(e.target.checked)}
-                className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-              />
-              <span className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                <strong className="font-heading">Transferir alunos existentes logo após criar</strong>
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                  Abre automaticamente a tela para mover alunos de outras turmas para esta nova turma sem perder nenhum dado.
-                </span>
-              </span>
-            </label>
-          )}
         </div>
       </Modal>
 
