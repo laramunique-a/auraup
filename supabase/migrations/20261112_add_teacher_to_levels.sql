@@ -9,3 +9,4 @@ ALTER TABLE public.levels ADD COLUMN IF NOT EXISTS teacher_name TEXT;
 
 -- 2. Vincula alunos existentes ao professor da turma quando definido
 -- (Será gerenciado automaticamente pela aplicação ao definir o professor na turma)
+
