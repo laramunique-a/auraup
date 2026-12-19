@@ -6,7 +6,7 @@ import { Modal } from '../components/ui/Modal'
 import { Toast, useToast } from '../components/ui/Toast'
 import { PageHeader } from '../components/common/PageHeader'
 import { useSpeech } from '../hooks/useSpeech'
-import { compressImage } from '../lib/utils'
+import { imageStorageService } from '../services/imageStorage.service'
 import { 
   UserPlus, Users, Pencil, Trash2, Plus, Coins, Sparkles, 
   ShieldCheck, BookOpen, Eye, EyeOff, Volume2, Image as ImageIcon, 
@@ -801,12 +801,12 @@ function saveLocalAdminLevels(levelsList: any[]) {
     const file = e.target.files?.[0]
     if (!file) return
     try {
-      const base64 = await compressImage(file)
+      const imageUrl = await imageStorageService.uploadCardImageFile(file)
       const updated = [...offCards]
       if (side === 'front') {
-        updated[index].front_image = base64
+        updated[index].front_image = imageUrl
       } else {
-        updated[index].back_image = base64
+        updated[index].back_image = imageUrl
       }
       setOffCards(updated)
     } catch {
@@ -833,15 +833,15 @@ function saveLocalAdminLevels(levelsList: any[]) {
         if (file) {
           e.preventDefault()
           try {
-            const base64 = await compressImage(file)
+            const imageUrl = await imageStorageService.uploadCardImageFile(file)
             const updated = [...offCards]
             if (side === 'front') {
-              updated[index].front_image = base64
+              updated[index].front_image = imageUrl
             } else {
-              updated[index].back_image = base64
+              updated[index].back_image = imageUrl
             }
             setOffCards(updated)
-            show('Imagem colada no card com sucesso! ✨', 'success')
+            show('Imagem enviada e colada no card com sucesso! ✨', 'success')
           } catch {
             show('Erro ao colar imagem.', 'error')
           }

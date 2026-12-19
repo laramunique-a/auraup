@@ -5,6 +5,7 @@
 
 import { saveAs } from 'file-saver';
 import { supabase, lsGet, lsSetItem } from './storage';
+import { imageStorageService } from './imageStorage.service';
 import type { Card, Deck } from '../types';
 import { unzipSync } from 'fflate';
 import initSqlJs from 'sql.js';
@@ -215,14 +216,15 @@ export async function importAnkiApkg(file: File, name?: string, userId: string =
   try {
     const { deckName, cards: parsedCards } = await parseAnkiFile(file, name);
 
-    // --- 4. Persistence with Audio Flags ---
+    // --- 4. Persistence with Audio Flags + Storage Image Upload ---
     if (supabase) {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
+        const uploadedCards = await imageStorageService.uploadCardImagesBatch(parsedCards);
         const { data: deck, error: deckErr } = await supabase.from('decks').insert({ user_id: session.user.id, name: deckName }).select().single();
         if (deckErr) throw deckErr;
 
-        const cardsToInsert = parsedCards.map(c => ({
+        const cardsToInsert = uploadedCards.map(c => ({
           deck_id: deck.id,
           front: c.front,
           back: c.back,
@@ -237,7 +239,7 @@ export async function importAnkiApkg(file: File, name?: string, userId: string =
         const { error: cardsErr } = await supabase.from('cards').insert(cardsToInsert);
         if (cardsErr) throw cardsErr;
 
-        return { success: true, message: `${parsedCards.length} cards importados!`, deck_id: deck.id, deck_name: deckName };
+        return { success: true, message: `${uploadedCards.length} cards importados!`, deck_id: deck.id, deck_name: deckName };
       }
     }
 

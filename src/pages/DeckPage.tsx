@@ -7,7 +7,7 @@ import { Modal } from '../components/ui/Modal'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Toast, useToast } from '../components/ui/Toast'
 import { useSpeech } from '../hooks/useSpeech'
-import { compressImage } from '../lib/utils'
+import { imageStorageService } from '../services/imageStorage.service'
 import { ArrowLeft, Plus, Pencil, Trash2, Play, Volume2, Image as ImageIcon, X, Sparkles, Layers, Link as LinkIcon, Info } from 'lucide-react'
 import { isEnglishText } from '../lib/speechUtils'
 
@@ -94,13 +94,13 @@ export function DeckPage() {
     const file = e.target.files?.[0]
     if (!file) return
     try {
-      const base64 = await compressImage(file)
+      const imageUrl = await imageStorageService.uploadCardImageFile(file)
       if (side === 'front') {
-        setFrontImage(base64)
-        setFrontImageUrl('')
+        setFrontImage(imageUrl)
+        setFrontImageUrl(imageUrl.startsWith('http') ? imageUrl : '')
       } else {
-        setBackImage(base64)
-        setBackImageUrl('')
+        setBackImage(imageUrl)
+        setBackImageUrl(imageUrl.startsWith('http') ? imageUrl : '')
       }
     } catch {
       show('Erro ao processar imagem.', 'error')
@@ -126,15 +126,15 @@ export function DeckPage() {
         if (file) {
           e.preventDefault()
           try {
-            const base64 = await compressImage(file)
+            const imageUrl = await imageStorageService.uploadCardImageFile(file)
             if (side === 'front') {
-              setFrontImage(base64)
-              setFrontImageUrl('')
+              setFrontImage(imageUrl)
+              setFrontImageUrl(imageUrl.startsWith('http') ? imageUrl : '')
             } else {
-              setBackImage(base64)
-              setBackImageUrl('')
+              setBackImage(imageUrl)
+              setBackImageUrl(imageUrl.startsWith('http') ? imageUrl : '')
             }
-            show('Imagem colada com sucesso! ✨', 'success')
+            show('Imagem enviada e colada com sucesso! ✨', 'success')
           } catch {
             show('Erro ao colar imagem.', 'error')
           }

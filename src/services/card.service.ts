@@ -5,6 +5,7 @@
 import type { Card } from '../types'
 import { isLocalMode, supabase, generateId, lsGet, lsRemove } from './storage'
 import { cardIDB } from './idb.storage'
+import { imageStorageService } from './imageStorage.service'
 
 const LS_CARDS = 'uply_cards'
 
@@ -156,9 +157,17 @@ async function supabaseGetCardsByIds(cardIds: string[]): Promise<Card[]> {
 }
 
 async function supabaseCreateCard(deckId: string, front: string, back: string, extra?: Partial<Card>): Promise<Card> {
+  const safeExtra: Partial<Card> = extra ? { ...extra } : {}
+  if (typeof safeExtra.front_image === 'string' && safeExtra.front_image.startsWith('data:image')) {
+    safeExtra.front_image = await imageStorageService.ensureImageUrl(safeExtra.front_image)
+  }
+  if (typeof safeExtra.back_image === 'string' && safeExtra.back_image.startsWith('data:image')) {
+    safeExtra.back_image = await imageStorageService.ensureImageUrl(safeExtra.back_image)
+  }
+
   const { data, error } = await supabase!
     .from('cards')
-    .insert({ deck_id: deckId, front, back, ...extra })
+    .insert({ deck_id: deckId, front, back, ...safeExtra })
     .select()
     .single()
   if (error) throw new Error(error.message)
@@ -166,9 +175,17 @@ async function supabaseCreateCard(deckId: string, front: string, back: string, e
 }
 
 async function supabaseUpdateCard(id: string, updates: Partial<Card>): Promise<Card> {
+  const safeUpdates: Partial<Card> = { ...updates }
+  if (typeof safeUpdates.front_image === 'string' && safeUpdates.front_image.startsWith('data:image')) {
+    safeUpdates.front_image = await imageStorageService.ensureImageUrl(safeUpdates.front_image)
+  }
+  if (typeof safeUpdates.back_image === 'string' && safeUpdates.back_image.startsWith('data:image')) {
+    safeUpdates.back_image = await imageStorageService.ensureImageUrl(safeUpdates.back_image)
+  }
+
   const { data, error } = await supabase!
     .from('cards')
-    .update(updates)
+    .update(safeUpdates)
     .eq('id', id)
     .select()
     .single()

@@ -8,6 +8,7 @@
 import { isLocalMode, supabase, generateId } from './storage'
 import { deckService } from './deck.service'
 import { cardService } from './card.service'
+import { imageStorageService } from './imageStorage.service'
 
 export interface OfficialCard {
   front: string
@@ -246,13 +247,14 @@ export const officialDeckService = {
     }
 
     try {
+      const uploadedCards = await imageStorageService.uploadCardImagesBatch(newDeck.cards || [])
       const payload: any = {
         id: newDeck.id,
         name: newDeck.name,
         description: newDeck.description || '',
         category: effectiveCategory,
         is_published: Boolean(newDeck.is_published),
-        cards: newDeck.cards || [],
+        cards: uploadedCards,
         created_at: newDeck.created_at,
       }
 
@@ -301,6 +303,9 @@ export const officialDeckService = {
     try {
       const payload: any = { ...updates }
       delete payload.cards_count
+      if (Array.isArray(payload.cards)) {
+        payload.cards = await imageStorageService.uploadCardImagesBatch(payload.cards)
+      }
       if (effectiveCategory) {
         payload.category = effectiveCategory
         delete payload.level
@@ -434,11 +439,12 @@ export const officialDeckService = {
       }
     }
 
-    // 3. Salvar todos os cards via BATCH no Supabase (em vez de dezenas de requisições lentas)
+    // 3. Salvar todos os cards via BATCH no Supabase (garantindo imagens como URL no Storage, nunca clonando Base64)
     const cards = officialDeck.cards || []
     if (cards.length > 0) {
       if (supabase && !isLocalMode) {
-        const cardsToInsert = cards.map(c => ({
+        const normalizedCards = await imageStorageService.uploadCardImagesBatch(cards)
+        const cardsToInsert = normalizedCards.map(c => ({
           deck_id: userDeck.id,
           front: c.front,
           back: c.back,
